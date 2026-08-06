@@ -818,7 +818,7 @@ export default function RecipeModal({
 
     setSaving(true);
     try {
-      const pressureData = calcPressure(form.espressoMl, form.seconds);
+      const pressureData = calcPressure(form.espressoMl, form.seconds, form.gram);
       const payload = {
         weather: weather || null,
         ...form,
@@ -992,7 +992,7 @@ export default function RecipeModal({
   };
 
   // ── 추출 압력 실시간 계산 ───────────────────────────────────────
-  const pressureData = calcPressure(form.espressoMl, form.seconds);
+  const pressureData = calcPressure(form.espressoMl, form.seconds, form.gram);
 
   // ── JSX ─────────────────────────────────────────────────────────
   return (

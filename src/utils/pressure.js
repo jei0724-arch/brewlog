@@ -25,20 +25,31 @@ const PUMP_CURVE = [
 
 const PIPE_LOSS = 0.8; // 보일러 + 배관 + 그룹헤드 저항(bar)
 
+// 원두가 흡수해서 밖으로 안 나오는 물의 양 — 건조 원두 1g당 대략 이 정도(ml)를 머금음
+// (프리인퓨전/블루밍 단계에서 원두가 흡수한 물도 실제로 펌프를 거쳐가므로, 순수 추출량만으로
+//  유량을 계산하면 실제보다 낮게 나옴 — 흡수량까지 더한 총 통과량 기준으로 계산해야 정확함)
+const BEAN_RETENTION_ML_PER_G = 2;
+
 /**
  * 에스프레소 추출 압력 계산
  * @param {number|string} espressoMl - 추출량 (ml)
  * @param {number|string} seconds    - 추출 시간 (초)
- * @returns {{ flowRate, pumpBar, showerBar, status } | null}
+ * @param {number|string} [gram]     - 원두량 (g) — 원두 흡수량 보정에 사용, 없으면 보정 생략
+ * @returns {{ flowRate, pumpBar, showerBar, status, absorbedMl, totalThroughputMl } | null}
  */
-export function calcPressure(espressoMl, seconds) {
+export function calcPressure(espressoMl, seconds, gram) {
   if (!espressoMl || !seconds || seconds <= 0) return null;
   const ml  = Number(espressoMl);
   const sec = Number(seconds);
+  const g   = Number(gram) || 0;
   if (ml <= 0 || sec <= 0) return null;
 
-  // 유량 cc/min
-  const flowRate = (ml / sec) * 60;
+  // 원두 흡수량 보정 — 펌프가 실제로 밀어낸 총 물량 = 추출량 + 원두가 머금은 물
+  const absorbedMl        = g > 0 ? g * BEAN_RETENTION_ML_PER_G : 0;
+  const totalThroughputMl = ml + absorbedMl;
+
+  // 유량 cc/min (보정된 총 통과량 기준)
+  const flowRate = (totalThroughputMl / sec) * 60;
 
   // 선형 보간으로 펌프 압력 계산
   let pumpBar = 14.5;
@@ -68,5 +79,7 @@ export function calcPressure(espressoMl, seconds) {
       brewBar >= 9 && brewBar <= 11 ? "good"
       : brewBar > 11                ? "high"
       : "low",
+    absorbedMl:        Math.round(absorbedMl),
+    totalThroughputMl: Math.round(totalThroughputMl),
   };
 }
