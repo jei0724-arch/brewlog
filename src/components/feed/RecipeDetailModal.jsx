@@ -763,21 +763,21 @@ export default function RecipeDetailModal({
                   el.style.cssText = "position:absolute;left:-9999px;top:0;width:420px;overflow:hidden;background:#FBFBFA;font-family:'DM Sans',Arial,sans-serif;border-radius:16px;box-sizing:border-box;";
 
                   el.innerHTML = `
-                    <!-- 헤더 -->
-                    <div style="background:#1A1614;padding:20px 20px 18px;border-radius:16px 16px 0 0;">
-                      <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
+                    <!-- 헤더 (밝은 톤) -->
+                    <div style="background:#FBFBFA;padding:22px 20px 16px;border-radius:16px 16px 0 0;border-bottom:1px solid #ECEAE7;">
+                      <div style="display:flex;align-items:center;gap:7px;margin-bottom:16px;">
                         <svg width="16" height="16" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">
-                          <circle cx="9" cy="9" r="8" stroke="#FBFBFA" stroke-width="1.5"/>
+                          <circle cx="9" cy="9" r="8" stroke="#B07D54" stroke-width="1.5"/>
                           <path d="M5 9.5c1-2 3-3 4-2s3 3 4 1" stroke="#B07D54" stroke-width="1.5" stroke-linecap="round"/>
                         </svg>
-                        <span style="font-size:10px;color:#FBFBFA60;letter-spacing:0.12em;text-transform:uppercase;font-weight:600;">Brewlog Note</span>
-                        ${menuLabel?`<span style="margin-left:auto;font-size:10px;font-weight:700;color:#B07D54;background:#B07D5420;border:1px solid #B07D5440;border-radius:4px;padding:2px 8px;">${menuLabel}</span>`:""}
-                        ${recipe.isIced!==undefined&&menuLabel?`<span style="font-size:10px;font-weight:700;color:${recipe.isIced?"#2980b9":"#e67e22"};background:${recipe.isIced?"#2980b920":"#e67e2220"};border:1px solid ${recipe.isIced?"#2980b940":"#e67e2240"};border-radius:4px;padding:2px 8px;">${tempLabel}</span>`:""}
+                        <span style="font-size:10px;color:#9C8E82;letter-spacing:0.12em;text-transform:uppercase;font-weight:700;">Brewlog Note</span>
+                        ${menuLabel?`<span style="margin-left:auto;font-size:10px;font-weight:700;color:#8A5A2E;background:#B07D5418;border:1px solid #B07D5440;border-radius:4px;padding:2px 8px;">${menuLabel}</span>`:""}
+                        ${recipe.isIced!==undefined&&menuLabel?`<span style="font-size:10px;font-weight:700;color:${recipe.isIced?"#2980b9":"#c0622e"};background:${recipe.isIced?"#2980b915":"#e67e2215"};border:1px solid ${recipe.isIced?"#2980b940":"#e67e2240"};border-radius:4px;padding:2px 8px;">${tempLabel}</span>`:""}
                       </div>
                       <!-- 원두명 -->
-                      <div style="font-size:22px;font-weight:700;color:#FBFBFA;font-family:'Georgia',serif;line-height:1.25;margin-bottom:4px;">${recipe.bean||""}</div>
-                      <div style="font-size:11px;color:#FBFBFA60;">${[recipe.company, `@${recipe.author||""}`].filter(Boolean).join(" · ")} · ${date}</div>
-                      ${stars?`<div style="margin-top:8px;">${stars}</div>`:""}
+                      <div style="font-size:23px;font-weight:700;color:#1A1614;font-family:'Georgia',serif;line-height:1.25;margin-bottom:5px;">${recipe.bean||""}</div>
+                      <div style="font-size:11px;color:#9C8E82;">${[recipe.company, `@${recipe.author||""}`].filter(Boolean).join(" · ")} · ${date}</div>
+                      ${stars?`<div style="margin-top:9px;">${stars}</div>`:""}
                     </div>
 
                     <!-- 핵심 수치 4칸 -->
@@ -794,7 +794,7 @@ export default function RecipeDetailModal({
                     <!-- 맛 변화 그래프 -->
                     ${tasteGraphSVG?`
                     <div style="padding:0 16px 14px;background:#FBFBFA;">
-                      <div style="font-size:9px;font-weight:700;color:#BBB;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:6px;">Taste by Ratio</div>
+                      <div style="font-size:9px;font-weight:700;color:#9C8E82;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:6px;">Taste by Ratio</div>
                       ${tasteGraphSVG}
                     </div>`:""}
 
@@ -822,7 +822,7 @@ export default function RecipeDetailModal({
                     <!-- 플레이버 레이더 -->
                     ${hasRadar?`
                     <div style="background:#FAFAF9;padding:16px 0 8px;border-top:1px solid #ECEAE7;">
-                      <div style="font-size:9px;font-weight:700;color:#BBB;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:8px;padding:0 20px;">Flavor Profile</div>
+                      <div style="font-size:9px;font-weight:700;color:#9C8E82;text-transform:uppercase;letter-spacing:0.1em;margin-bottom:8px;padding:0 20px;">Flavor Profile</div>
                       <div style="display:flex;justify-content:center;">${radarSVG}</div>
                     </div>`:""}
 
