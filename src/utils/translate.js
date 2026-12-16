@@ -6,7 +6,7 @@
    ─ 한글 포함 여부 자동 감지 → 한글 없으면 번역 스킵
    ============================================================ */
 
-const GEMINI_KEY = import.meta.env.VITE_GEMINI_KEY;
+const GEMINI_KEY = true; // 키는 서버(api/gemini.js)에만 있음
 
 // ── 한글 포함 여부 검사 ──────────────────────────────────────
 export function hasKorean(text) {
@@ -71,7 +71,7 @@ export async function translateText(text) {
     let res;
     try {
       res = await geminiWithRetry(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${GEMINI_KEY}`,
+        "/api/gemini",
         {
           contents: [{ parts: [{
             text: `Translate the following Korean coffee-related text to natural English. Keep brand/model names as-is. Respond with ONLY the translated text, no quotes, no explanation:\n\n${text}`

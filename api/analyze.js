@@ -1,6 +1,9 @@
 export default async function handler(req, res) {
   // CORS
-  res.setHeader("Access-Control-Allow-Origin", "*");
+  const ALLOWED = [/^https:\/\/brewlog[a-z0-9-]*\.vercel\.app$/, /^http:\/\/localhost(:\d+)?$/];
+  const origin = req.headers.origin || (String(req.headers.referer || "").match(/^https?:\/\/[^/]+/) || [""])[0];
+  if (!ALLOWED.some(r => r.test(origin))) return res.status(403).json({ error: "Forbidden" });
+  res.setHeader("Access-Control-Allow-Origin", origin);
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 

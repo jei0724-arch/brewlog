@@ -397,7 +397,7 @@ async function geminiWithRetry(url, body, signal, maxRetry = 3) {
 
   const fetchGeminiAdvice = useCallback(async () => {
     if (!user) return;
-    const GEMINI_KEY = import.meta.env.VITE_GEMINI_KEY;
+    const GEMINI_KEY = true; // 키는 서버(api/gemini.js)에만 있음
     if (!GEMINI_KEY) return;
     const storageKey = `brewlog_gemini_${user.uid}`;
     const langKey    = `${storageKey}_${lang}`;
@@ -429,7 +429,7 @@ Response format (JSON only): {"tip":"tip in 3 sentences","recipeTitle":"recommen
       let res;
       try {
         res = await geminiWithRetry(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${GEMINI_KEY}`,
+          "/api/gemini",
           {
             contents:[{ parts:[{ text:prompt }] }],
             generationConfig:{

@@ -536,7 +536,7 @@ async function geminiWithRetry(url, body, signal, maxRetry = 3) {
   throw lastErr || new Error("Gemini 호출 실패");
 }
 
-const GEMINI_KEY = import.meta.env.VITE_GEMINI_KEY;
+const GEMINI_KEY = true; // 키는 서버(api/gemini.js)에만 있음
 
 function FirstBrewSuggestionModal({ bean, lang, user, onClose }) {
   const isKo = lang === "ko";
@@ -618,7 +618,7 @@ JSON only:
       let res;
       try {
         res = await geminiWithRetry(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${GEMINI_KEY}`,
+          "/api/gemini",
           {
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: { temperature: 0.3, maxOutputTokens: 512, thinkingConfig: { thinkingLevel: "minimal" } },
@@ -811,7 +811,7 @@ JSON only:
 // ─────────────────────────────────────────────────────────────────
 function BeanDetailModal({ bean, user, lang, onClose, onEdit }) {
   const isKo = lang === "ko";
-  const GEMINI_KEY = import.meta.env.VITE_GEMINI_KEY;
+  const GEMINI_KEY = true; // 키는 서버(api/gemini.js)에만 있음
 
   const ROAST_NAMES = {
     green:"생두", cinnamon:"시나몬", medium:"미디엄", high:"하이",
@@ -847,7 +847,7 @@ JSON only: {"gram":"number","seconds":"number","espressoMl":"number","waterTemp"
       let res;
       try {
         res = await geminiWithRetry(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${GEMINI_KEY}`,
+          "/api/gemini",
           { contents:[{parts:[{text:prompt}]}], generationConfig:{ temperature:0.3, maxOutputTokens:512, thinkingConfig:{thinkingLevel:"minimal"} } },
           controller.signal
         );

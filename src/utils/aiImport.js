@@ -8,7 +8,7 @@
      (URL은 참고용으로만 별도 저장 — 인스타 링크는 기존 igUrl 필드 재사용)
    ============================================================ */
 
-const GEMINI_KEY = import.meta.env.VITE_GEMINI_KEY;
+const GEMINI_KEY = true; // 키는 서버(api/gemini.js)에만 있음
 
 const SCHEMA_HINT = `{
   "menuGuess": "espresso" | "ristretto" | "lungo" | "americano" | "long_black" | "latte" | "cappuccino" | "flatwhite" | "macchiato" | "hand_drip" | "cold_brew" | null,
@@ -80,7 +80,7 @@ export async function parseRecipeFromText(text, lang = "ko") {
   let res;
   try {
     res = await geminiWithRetry(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${GEMINI_KEY}`,
+      "/api/gemini",
       {
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.1, maxOutputTokens: 800, thinkingConfig: { thinkingLevel: "minimal" } },
