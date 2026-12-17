@@ -5,8 +5,33 @@
    ─ 1초 tick이 부모 RecipeModal을 재렌더하지 않음
    ─ 완료 시 onChange(총초), onInfusionChange(인퓨전초) 호출
    ─ 수동 입력 필드(인퓨전 / 추출 / 총시간)와 병행 사용 가능
+   ─ 블루투스 저울 연결 시(useScale):
+     · 인퓨전 시작 = 저울 영점 + 저울 타이머 시작
+     · 진행 중 실시간 추출량(g)·비율(1:x)·목표 추출량 도달 알림
+     · 종료 시 onYieldChange(추출량) — 남은 방울을 위해 3초 뒤 한 번 더 갱신
    ============================================================ */
 import { useState, useEffect, useRef, useCallback } from "react";
+import {
+  useScale, getScaleState, tareScale, scaleTimerStart, scaleTimerPause, scaleTimerReset,
+} from "../../hooks/useScale";
+import ScalePanel from "./ScalePanel";
+
+const SETTLE_MS = 3000; // 종료 후 마지막 방울까지 기다리는 시간
+
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+    osc.start(); osc.stop(ctx.currentTime + 0.4);
+  } catch { /* 오디오 미지원 */ }
+  navigator.vibrate?.([200, 80, 200]);
+}
+const round1 = (g) => Math.max(0, Math.round(g * 10) / 10);
 
 // ── 포맷 헬퍼 ───────────────────────────────────────────────────
 function fmt(s) {
@@ -24,7 +49,10 @@ const PHASE_COLOR = {
 };
 
 // ─────────────────────────────────────────────────────────────────
-export default function Timer({ value, infusionValue, onChange, onInfusionChange, lang, t }) {
+export default function Timer({
+  value, infusionValue, onChange, onInfusionChange, lang, t,
+  dose, targetYield, onYieldChange,
+}) {
   // phase: "idle" | "infusing" | "extracting" | "done"
   const [phase,          setPhase]          = useState("idle");
   const [infusionSecs,   setInfusionSecs]   = useState(0);
@@ -32,6 +60,27 @@ export default function Timer({ value, infusionValue, onChange, onInfusionChange
   const [elapsed,        setElapsed]        = useState(0); // 현재 페이즈 경과 초
 
   const intervalRef = useRef(null);
+
+  // ── 저울 ──────────────────────────────────────────────────────
+  const scale = useScale();
+  const scaleOn = scale.status === "connected";
+  const [yieldG, setYieldG]     = useState(null); // 종료 시 기록된 추출량
+  const [settling, setSettling] = useState(false);
+  const settleRef  = useRef(null);
+  const targetHitRef = useRef(false);
+  const [target, setTarget] = useState(0); // 인퓨전 시작 시점의 목표 추출량
+  useEffect(() => () => clearTimeout(settleRef.current), []);
+
+  const running = phase === "infusing" || phase === "extracting";
+
+  // 목표 추출량 도달 시 1회 알림 (저울 알림 콜백이 아니라 렌더 값 비교라 setState 없음)
+  useEffect(() => {
+    if (!running || !scaleOn || !target || targetHitRef.current) return;
+    if (scale.grams != null && scale.grams >= target) {
+      targetHitRef.current = true;
+      beep();
+    }
+  }, [running, scaleOn, target, scale.grams]);
 
   // ── 타이머 헬퍼 ───────────────────────────────────────────────
   const clearTimer = useCallback(() => {
@@ -51,8 +100,16 @@ export default function Timer({ value, infusionValue, onChange, onInfusionChange
     setElapsed(0);
     setInfusionSecs(0);
     setExtractionSecs(0);
+    clearTimeout(settleRef.current);
+    setSettling(false);
+    setYieldG(null);
+    targetHitRef.current = false;
+    setTarget(parseFloat(targetYield) || 0);
+    if (getScaleState().status === "connected") {
+      tareScale().then(() => scaleTimerStart());
+    }
     intervalRef.current = setInterval(tick, 1000);
-  }, [clearTimer]);
+  }, [clearTimer, targetYield]);
 
   // ── 추출 시작 (인퓨전 → 추출 전환) ────────────────────────────
   const startExtraction = useCallback(() => {
@@ -74,7 +131,26 @@ export default function Timer({ value, infusionValue, onChange, onInfusionChange
     // 폼에 즉시 반영
     onInfusionChange(String(infusionSecs));
     onChange(String(infusionSecs + ext));
-  }, [clearTimer, elapsed, infusionSecs, onChange, onInfusionChange]);
+
+    // 저울 추출량 기록 — 지금 값으로 먼저 넣고, 3초 뒤 떨어진 방울까지 반영해 갱신
+    const sc = getScaleState();
+    if (sc.status === "connected" && sc.grams != null) {
+      scaleTimerPause();
+      const now = round1(sc.grams);
+      setYieldG(now);
+      onYieldChange?.(String(now));
+      setSettling(true);
+      settleRef.current = setTimeout(() => {
+        const after = getScaleState();
+        if (after.status === "connected" && after.grams != null) {
+          const fin = round1(after.grams);
+          setYieldG(fin);
+          onYieldChange?.(String(fin));
+        }
+        setSettling(false);
+      }, SETTLE_MS);
+    }
+  }, [clearTimer, elapsed, infusionSecs, onChange, onInfusionChange, onYieldChange]);
 
   // ── 리셋 ──────────────────────────────────────────────────────
   const reset = useCallback(() => {
@@ -83,6 +159,10 @@ export default function Timer({ value, infusionValue, onChange, onInfusionChange
     setElapsed(0);
     setInfusionSecs(0);
     setExtractionSecs(0);
+    clearTimeout(settleRef.current);
+    setSettling(false);
+    setYieldG(null);
+    if (getScaleState().status === "connected") scaleTimerReset();
   }, [clearTimer]);
 
   // ── 완료 후 수동 적용 ─────────────────────────────────────────
@@ -166,6 +246,14 @@ export default function Timer({ value, infusionValue, onChange, onInfusionChange
 
       {/* ── 타이머 박스 ── */}
       <div className="timer-box">
+        <ScalePanel lang={lang} />
+        {scaleOn && phase === "idle" && (
+          <div style={{ fontSize: "0.66rem", color: "var(--muted)", textAlign: "center", marginBottom: "8px", fontFamily: "'DM Sans', sans-serif" }}>
+            {lang === "en"
+              ? "Put the cup on the scale. Starting the timer tares the scale automatically."
+              : "컵을 저울에 올려 두세요. 타이머를 시작하면 자동으로 영점이 맞춰져요."}
+          </div>
+        )}
         {/* 페이즈 인디케이터 도트 */}
         <div style={{ display: "flex", gap: "4px", marginBottom: "10px", justifyContent: "center" }}>
           {phases.map((p, i) => {
@@ -249,6 +337,40 @@ export default function Timer({ value, infusionValue, onChange, onInfusionChange
             </div>
           )}
         </div>
+
+        {/* 저울 추출량 — 진행 중 실시간 / 완료 후 기록값 */}
+        {scaleOn && (running || yieldG != null) && (() => {
+          const g = running ? (scale.grams ?? 0) : yieldG;
+          const d = parseFloat(dose) || 0;
+          const hit = running && target > 0 && g >= target;
+          return (
+            <div style={{ textAlign: "center", marginBottom: "10px", fontFamily: "'DM Sans', sans-serif" }}>
+              <div style={{ fontSize: "0.62rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+                {lang === "en" ? "Yield" : "추출량"}
+              </div>
+              <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--espresso)" }}>
+                {g.toFixed(1)}<span style={{ fontSize: "0.85rem", color: "var(--muted)", marginLeft: "2px" }}>g</span>
+                {d > 0 && g > 0 && (
+                  <span style={{ fontSize: "0.8rem", color: "var(--muted)", fontWeight: 400, marginLeft: "8px" }}>
+                    1:{(g / d).toFixed(1)}
+                  </span>
+                )}
+              </div>
+              {running && target > 0 && (
+                <div style={{ fontSize: "0.68rem", fontWeight: 600, color: hit ? "#27ae60" : "var(--muted)" }}>
+                  {lang === "en" ? `Target ${target}g` : `목표 ${target}g`}{hit && (lang === "en" ? " ✓ reached" : " ✓ 도달")}
+                </div>
+              )}
+              {!running && (
+                <div style={{ fontSize: "0.66rem", color: settling ? "#e67e22" : "#27ae60" }}>
+                  {settling
+                    ? (lang === "en" ? "Waiting for the last drops…" : "마지막 방울 기다리는 중…")
+                    : (lang === "en" ? "Saved to Yield" : "추출량에 기록했어요")}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* 컨트롤 버튼 */}
         <div className="timer-btns">

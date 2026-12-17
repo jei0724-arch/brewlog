@@ -1713,7 +1713,12 @@ export default function RecipeModal({
                 pourStages={form.pourStages}
                 onChange={(v) => { set("seconds", v); setErrors((p) => ({ ...p, seconds:false })); }}
                 onStagesChange={setPourStages}
-                onCurveChange={(c) => set("scaleCurve", c)}
+                onCurveChange={(c) => {
+                  // 저울 기록의 마지막 무게 = 실제로 부은 총 물량 → 추출량에도 반영
+                  const last = c?.weights?.[c.weights.length - 1];
+                  setForm((f) => ({ ...f, scaleCurve: c, ...(last > 0 ? { espressoMl: String(Math.round(last)) } : {}) }));
+                  if (last > 0) setErrors((p) => ({ ...p, espressoMl:false }));
+                }}
                 lang={lang}
               />
             ) : (
@@ -1722,6 +1727,9 @@ export default function RecipeModal({
                 infusionValue={form.infusionSeconds || "0"}
                 onChange={(v) => { set("seconds", v); setErrors((p) => ({ ...p, seconds:false })); }}
                 onInfusionChange={(v) => set("infusionSeconds", v)}
+                dose={form.gram}
+                targetYield={form.espressoMl}
+                onYieldChange={(v) => { set("espressoMl", v); setErrors((p) => ({ ...p, espressoMl:false })); }}
                 lang={lang} t={t}
               />
             )}
