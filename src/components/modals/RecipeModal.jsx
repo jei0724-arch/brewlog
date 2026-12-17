@@ -377,6 +377,7 @@ export default function RecipeModal({
           tags:            editTarget.tags            || [],
           igUrl:           editTarget.igUrl           || "",
           recipeSteps:     editTarget.recipeSteps     || [],
+          scaleCurve:      isCopy ? null : (editTarget.scaleCurve || null),
           recordDate: isCopy
             ? new Date().toISOString().split("T")[0]
             : (editTarget.recordDate || new Date().toISOString().split("T")[0]),
@@ -412,6 +413,7 @@ export default function RecipeModal({
           tds:             "",
           tags: [],
           pourStages: [],
+          scaleCurve: null,
           igUrl: "",
           recipeSteps: [],
         }
@@ -635,7 +637,7 @@ export default function RecipeModal({
       espressoMl: "", waterTemp: "", waterType: "", waterBrand: "",
       grindSize: "", basketBrand: "", basketSize: "double", basketCapacity: "",
       diluteMl: "", diluteType: "물", syrup: "", brewPressureBar: "",
-      continuousMemo: "", pourStages: [],
+      continuousMemo: "", pourStages: [], scaleCurve: null,
     }));
     setTimeout(() => { applyingPresetRef.current = false; }, 300);
   };
@@ -848,6 +850,7 @@ export default function RecipeModal({
         pourStages:      selectedMenu === "hand_drip"
           ? (form.pourStages || []).filter(s => (parseInt(s.time) || 0) > 0 || (parseInt(s.amount) || 0) > 0)
           : [],
+        scaleCurve:      selectedMenu === "hand_drip" && form.scaleCurve?.weights?.length > 1 ? form.scaleCurve : null,
         igUrl:           (form.igUrl || "").trim(),
         recipeSteps:     (form.recipeSteps || [])
           .map(sec => ({
@@ -1710,6 +1713,7 @@ export default function RecipeModal({
                 pourStages={form.pourStages}
                 onChange={(v) => { set("seconds", v); setErrors((p) => ({ ...p, seconds:false })); }}
                 onStagesChange={setPourStages}
+                onCurveChange={(c) => set("scaleCurve", c)}
                 lang={lang}
               />
             ) : (

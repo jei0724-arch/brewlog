@@ -10,6 +10,7 @@
    ─ 공유 카드 생성 (html2canvas + Web Share API)
    ============================================================ */
 import { useState, useEffect } from "react";
+import ScaleCurveChart from "./ScaleCurveChart";
 import {
   collection, doc, addDoc, updateDoc, deleteDoc,
   query, where, onSnapshot, serverTimestamp,
@@ -243,6 +244,10 @@ export default function RecipeDetailModal({
                     {displayTotal>0?fmtT(displayTotal):"—"}
                   </span>
                 </div>
+
+                {recipe.scaleCurve?.weights?.length > 1 && (
+                  <ScaleCurveChart curve={recipe.scaleCurve} stageEnds={stages.map(st => st.end)} lang={lang} />
+                )}
 
                 {hasStages ? (
                   <>

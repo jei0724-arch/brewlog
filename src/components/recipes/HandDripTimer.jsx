@@ -8,9 +8,20 @@
      (직전 기록 시점 이후 흐른 시간이 그 구간의 duration으로 저장됨)
    ─ 가이드 모드: 이미 기록된 구간이 있을 때 — 누적 시간표대로 안내
      (진동+비프음, 현재/다음 단계 표시)
+   ─ 블루투스 저울 연결 시(useScale):
+     · "구간 추가" 때 그 순간 저울 무게를 누적 물량(amount)으로 자동 기록
+     · "영점 후 자동 시작": 영점을 맞추고 2g 이상 감지되면 타이머 시작
+     · 1초마다 무게를 모아 종료 시 onCurveChange({ device, interval, weights }) 호출
+     · 타이머 시작/종료/초기화를 저울 화면 타이머와 맞춰 보냄
    ============================================================ */
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useWakeLock } from "../../hooks/useWakeLock";
+import {
+  useScale, getScaleState, subscribeScale, tareScale, scaleTimerStart, scaleTimerPause, scaleTimerReset,
+} from "../../hooks/useScale";
+import ScalePanel from "./ScalePanel";
+
+const AUTO_START_GRAMS = 2;
 
 function fmt(s) {
   const m = Math.floor(s / 60);
@@ -35,9 +46,14 @@ function alertStage() {
   if (navigator.vibrate) navigator.vibrate([200, 80, 200]);
 }
 
-export default function HandDripTimer({ value, pourStages, onChange, onStagesChange, lang }) {
+export default function HandDripTimer({ value, pourStages, onChange, onStagesChange, onCurveChange, lang }) {
   const [phase, setPhase] = useState("idle"); // idle | running | done
   const [elapsed, setElapsed] = useState(0);
+  const [armedRaw, setArmed] = useState(false); // 영점 후 무게 감지 대기 중
+  const curveRef = useRef([]);               // 1초 간격 무게 기록 (index = 경과 초)
+  const scale = useScale();
+  const scaleOn = scale.status === "connected";
+  const armed = armedRaw && scaleOn; // 저울 연결이 끊기면 대기도 자동 해제
   const intervalRef = useRef(null);
   const firedRef = useRef(new Set());
   const lastLapRef = useRef(0); // 마지막 "구간 기록" 시점 (기록 모드에서 duration 계산용)
@@ -71,10 +87,38 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     clearTimer();
     setPhase("running");
     setElapsed(0);
+    setArmed(false);
     lastLapRef.current = 0;
     firedRef.current = new Set();
+    const sc = getScaleState();
+    curveRef.current = sc.status === "connected" && sc.grams != null ? [Math.round(sc.grams * 10) / 10] : [];
+    if (sc.status === "connected") scaleTimerStart();
     intervalRef.current = setInterval(() => setElapsed(p => p + 1), 1000);
   }, [clearTimer]);
+
+  // 저울 연결 중이면 1초마다 무게 기록
+  useEffect(() => {
+    if (phase !== "running" || elapsed === 0) return;
+    const sc = getScaleState();
+    if (sc.status !== "connected" || sc.grams == null) return;
+    curveRef.current[elapsed] = Math.round(sc.grams * 10) / 10;
+  }, [elapsed, phase]);
+
+  // 영점 후 자동 시작 — 물이 떨어져 무게가 오르면 시작
+  useEffect(() => {
+    if (!armed || phase !== "idle") return;
+    let fired = false;
+    return subscribeScale(() => {
+      const g = getScaleState().grams;
+      if (!fired && g != null && g >= AUTO_START_GRAMS) { fired = true; start(); }
+    });
+  }, [armed, phase, start]);
+
+  const armAutoStart = useCallback(async () => {
+    await tareScale();
+    // 영점 직후 남아 있는 이전 무게 알림에 반응하지 않도록 잠깐 기다렸다가 대기 시작
+    setTimeout(() => setArmed(true), 700);
+  }, []);
 
   // 가이드 모드 — 새 구간 시작 시점(start)에 도달하면 알림 (0번째는 시작 버튼으로 이미 인지했으니 스킵)
   useEffect(() => {
@@ -94,21 +138,38 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     const dur = Math.max(0, elapsed - lastLapRef.current);
     lastLapRef.current = elapsed;
     const stages = pourStages || [];
-    onStagesChange([...stages, { time: String(dur), amount: "", label: "", desc: "" }]);
+    const sc = getScaleState();
+    const amount = sc.status === "connected" && sc.grams != null ? String(Math.max(0, Math.round(sc.grams))) : "";
+    onStagesChange([...stages, { time: String(dur), amount, label: "", desc: "" }]);
   }, [elapsed, pourStages, onStagesChange]);
 
   const stop = useCallback(() => {
     clearTimer();
     setPhase("done");
     onChange(String(elapsed));
-  }, [clearTimer, elapsed, onChange]);
+    if (getScaleState().status === "connected") scaleTimerPause();
+    // 무게 기록이 있으면 곡선으로 저장 (빈 칸은 직전 값으로 채움)
+    const raw = curveRef.current;
+    if (raw.some((w) => w != null) && raw.length > 1) {
+      const weights = [];
+      let last = 0;
+      for (let i = 0; i <= elapsed; i++) {
+        if (raw[i] != null) last = raw[i];
+        weights.push(last);
+      }
+      onCurveChange?.({ device: getScaleState().deviceName || "TIMEMORE", interval: 1, weights });
+    }
+  }, [clearTimer, elapsed, onChange, onCurveChange]);
 
   const reset = useCallback(() => {
     clearTimer();
     setPhase("idle");
     setElapsed(0);
+    setArmed(false);
     lastLapRef.current = 0;
     firedRef.current = new Set();
+    curveRef.current = [];
+    if (getScaleState().status === "connected") scaleTimerReset();
   }, [clearTimer]);
 
   const currentStageIdx = isGuideMode
@@ -116,8 +177,11 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     : -1;
   const nextStage = isGuideMode ? plan[currentStageIdx + 1] : null;
 
+  const currentTarget = isGuideMode && currentStageIdx >= 0 ? parseInt(plan[currentStageIdx].amount) || 0 : 0;
+
   return (
     <div className="timer-box">
+      <ScalePanel lang={lang} />
       {isGuideMode && (
         <div style={{ fontSize: "0.62rem", fontWeight: 700, color: "var(--latte)", textAlign: "center", marginBottom: "6px", letterSpacing: "0.04em", textTransform: "uppercase" }}>
           {lang === "en"
@@ -144,6 +208,12 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
             {currentStageIdx >= 0 && (
               <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#27ae60", fontFamily: "'DM Sans',sans-serif" }}>
                 {lang === "en" ? "Now: " : "진행 중: "}{plan[currentStageIdx].label || (lang === "en" ? `Stage ${currentStageIdx + 1}` : `${currentStageIdx + 1}단계`)}
+              </div>
+            )}
+            {scaleOn && currentTarget > 0 && scale.grams != null && (
+              <div style={{ fontSize: "0.72rem", fontWeight: 600, color: scale.grams >= currentTarget ? "#27ae60" : "#2980b9", fontFamily: "'DM Sans',sans-serif", marginTop: "2px" }}>
+                {lang === "en" ? "Target" : "목표"} {currentTarget}g · {lang === "en" ? "now" : "현재"} {Math.round(scale.grams)}g
+                {scale.grams >= currentTarget && (lang === "en" ? " ✓" : " ✓ 도달")}
               </div>
             )}
             {nextStage && (
@@ -234,10 +304,27 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
       )}
 
       <div className="timer-btns">
-        {phase === "idle" && (
-          <button type="button" className="timer-start" onClick={start} style={{ background: "#27ae60" }}>
-            {isGuideMode ? (lang === "en" ? "Start Guided Brew" : "가이드 시작") : (lang === "en" ? "Start" : "시작")}
-          </button>
+        {phase === "idle" && !armed && (
+          <>
+            <button type="button" className="timer-start" onClick={start} style={{ background: "#27ae60" }}>
+              {isGuideMode ? (lang === "en" ? "Start Guided Brew" : "가이드 시작") : (lang === "en" ? "Start" : "시작")}
+            </button>
+            {scaleOn && (
+              <button type="button" className="timer-start" onClick={armAutoStart} style={{ background: "#2980b9" }}>
+                {lang === "en" ? "Tare & auto-start" : "영점 후 자동 시작"}
+              </button>
+            )}
+          </>
+        )}
+        {phase === "idle" && armed && (
+          <>
+            <span style={{ alignSelf: "center", fontSize: "0.78rem", color: "#2980b9", fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>
+              {lang === "en" ? "Start pouring — the timer starts itself" : "물을 부으면 자동으로 시작해요"}
+            </span>
+            <button type="button" className="timer-reset" onClick={() => setArmed(false)}>
+              {lang === "en" ? "Cancel" : "취소"}
+            </button>
+          </>
         )}
         {phase === "running" && (
           <>
