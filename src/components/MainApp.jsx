@@ -308,6 +308,8 @@ export default function MainApp({
     window.history.replaceState({base:true}, "");
 
     const onPop = (e) => {
+      // AR 카메라가 레시피 모달 위에 떠 있으면 BrewArCamera 자체 popstate 핸들러가 처리
+      if (document.querySelector("[data-ar-camera]")) return;
       // 열린 모달이 있으면 닫고, 히스토리는 소비된 것으로 처리
       // (우선순위 = 가장 최근에 열린(=가장 위에 쌓인) 모달부터 닫는 순서.
       //  showModal(RecipeModal)은 detail 위에 겹쳐 열릴 수 있으므로 detail보다 먼저 체크한다.)

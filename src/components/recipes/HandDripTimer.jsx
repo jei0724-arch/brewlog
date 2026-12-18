@@ -13,6 +13,7 @@
      · "영점 후 자동 시작": 영점을 맞추고 2g 이상 감지되면 타이머 시작
      · 1초마다 무게를 모아 종료 시 onCurveChange({ device, interval, weights }) 호출
      · 타이머 시작/종료/초기화를 저울 화면 타이머와 맞춰 보냄
+   ─ "AR 카메라로 기록": 같은 타이머를 카메라 화면 위에 겹쳐 녹화 (BrewArCamera)
    ============================================================ */
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useWakeLock } from "../../hooks/useWakeLock";
@@ -20,6 +21,7 @@ import {
   useScale, getScaleState, subscribeScale, tareScale, scaleTimerStart, scaleTimerPause, scaleTimerReset,
 } from "../../hooks/useScale";
 import ScalePanel from "./ScalePanel";
+import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
 
 const AUTO_START_GRAMS = 2;
 
@@ -50,6 +52,8 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   const [phase, setPhase] = useState("idle"); // idle | running | done
   const [elapsed, setElapsed] = useState(0);
   const [armedRaw, setArmed] = useState(false); // 영점 후 무게 감지 대기 중
+  const [arOpen, setArOpen] = useState(false);
+  const [guided, setGuided] = useState(false); // 시작할 때 이미 계획된 구간이 있었는지 (AR 화면 문구용)
   const curveRef = useRef([]);               // 1초 간격 무게 기록 (index = 경과 초)
   const scale = useScale();
   const scaleOn = scale.status === "connected";
@@ -88,13 +92,14 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     setPhase("running");
     setElapsed(0);
     setArmed(false);
+    setGuided(isGuideMode);
     lastLapRef.current = 0;
     firedRef.current = new Set();
     const sc = getScaleState();
     curveRef.current = sc.status === "connected" && sc.grams != null ? [Math.round(sc.grams * 10) / 10] : [];
     if (sc.status === "connected") scaleTimerStart();
     intervalRef.current = setInterval(() => setElapsed(p => p + 1), 1000);
-  }, [clearTimer]);
+  }, [clearTimer, isGuideMode]);
 
   // 저울 연결 중이면 1초마다 무게 기록
   useEffect(() => {
@@ -179,8 +184,52 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
 
   const currentTarget = isGuideMode && currentStageIdx >= 0 ? parseInt(plan[currentStageIdx].amount) || 0 : 0;
 
+  // ── AR 카메라에 넘길 표시값 / 버튼 ────────────────────────────
+  const en = lang === "en";
+  const stageName = (i) => plan[i]?.label || (en ? `Stage ${i + 1}` : `${i + 1}단계`);
+  const arHud = () => {
+    const grams = scaleOn ? scale.grams : null;
+    const base = {
+      running: phase === "running", time: fmt(elapsed), color: "#e67e22",
+      grams, flow: scale.flow, progress: null, marker: "", next: "", label: "",
+      hint: armed ? (en ? "Start pouring — the timer starts itself" : "물을 부으면 자동으로 시작해요") : "",
+    };
+    if (phase === "idle") return { ...base, label: en ? "Ready" : "준비", next: isGuideMode ? `${en ? "First: " : "첫 단계: "}${stageName(0)}` : "" };
+    if (phase === "done") return { ...base, color: "#2ecc71", label: en ? "Done" : "완료" };
+    if (!guided) {
+      const n = (pourStages || []).length + 1;
+      return { ...base, label: en ? `Recording stage ${n}` : `${n}단계 기록 중` };
+    }
+    if (elapsed >= totalPlanned) return { ...base, color: "#2ecc71", progress: 1, label: en ? "Plan finished" : "계획한 단계 끝" };
+    const cur = plan[currentStageIdx];
+    const byWeight = grams != null && currentTarget > 0;
+    const left = cur.end - elapsed;
+    return {
+      ...base,
+      label: stageName(currentStageIdx),
+      progress: byWeight ? grams / currentTarget : (elapsed - cur.start) / cur.dur,
+      marker: byWeight ? `${Math.round(grams)} / ${currentTarget}g` : currentTarget > 0 ? `${en ? "to" : "목표"} ${currentTarget}g` : `${left}${en ? "s" : "초"}`,
+      next: nextStage ? `${en ? "Next: " : "다음: "}${stageName(currentStageIdx + 1)} · ${left}${en ? "s" : "초 뒤"}` : "",
+    };
+  };
+  const arActions = () => {
+    if (phase === "running") return [
+      { label: en ? "Add Stage" : "구간 추가", onClick: lap, color: "#b9560f" },
+      { label: en ? "Stop" : "종료", onClick: stop },
+    ];
+    if (phase === "done") return [{ label: en ? "Reset" : "초기화", onClick: reset }];
+    if (armed) return [{ label: en ? "Cancel" : "취소", onClick: () => setArmed(false) }];
+    return [
+      { label: en ? "Start" : "시작", onClick: start, color: "#1e8449" },
+      ...(scaleOn ? [{ label: en ? "Tare & auto-start" : "영점 후 자동 시작", onClick: armAutoStart, color: "#21618c" }] : []),
+    ];
+  };
+
   return (
     <div className="timer-box">
+      {arOpen && (
+        <BrewArCamera hud={arHud()} actions={arActions()} onRetake={reset} onClose={() => setArOpen(false)} lang={lang} />
+      )}
       <ScalePanel lang={lang} />
       {isGuideMode && (
         <div style={{ fontSize: "0.62rem", fontWeight: 700, color: "var(--latte)", textAlign: "center", marginBottom: "6px", letterSpacing: "0.04em", textTransform: "uppercase" }}>
@@ -342,6 +391,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
           </button>
         )}
       </div>
+      <ArCameraButton onClick={() => setArOpen(true)} lang={lang} />
     </div>
   );
 }

@@ -9,12 +9,14 @@
      · 인퓨전 시작 = 저울 영점 + 저울 타이머 시작
      · 진행 중 실시간 추출량(g)·비율(1:x)·목표 추출량 도달 알림
      · 종료 시 onYieldChange(추출량) — 남은 방울을 위해 3초 뒤 한 번 더 갱신
+   ─ "AR 카메라로 기록": 같은 타이머를 카메라 화면 위에 겹쳐 녹화 (BrewArCamera)
    ============================================================ */
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
   useScale, getScaleState, tareScale, scaleTimerStart, scaleTimerPause, scaleTimerReset,
 } from "../../hooks/useScale";
 import ScalePanel from "./ScalePanel";
+import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
 
 const SETTLE_MS = 3000; // 종료 후 마지막 방울까지 기다리는 시간
 
@@ -58,6 +60,8 @@ export default function Timer({
   const [infusionSecs,   setInfusionSecs]   = useState(0);
   const [extractionSecs, setExtractionSecs] = useState(0);
   const [elapsed,        setElapsed]        = useState(0); // 현재 페이즈 경과 초
+
+  const [arOpen, setArOpen] = useState(false);
 
   const intervalRef = useRef(null);
 
@@ -205,8 +209,42 @@ export default function Timer({
     { key: "done",       lbl: lang === "en" ? "Done"      : "완료" },
   ];
 
+  // ── AR 카메라에 넘길 표시값 / 버튼 ────────────────────────────
+  const en = lang === "en";
+  const arHud = () => {
+    const grams = phase === "done" ? yieldG : scaleOn ? scale.grams : null;
+    const d = parseFloat(dose) || 0;
+    const goal = running ? target : parseFloat(targetYield) || 0;
+    const sec = en ? "s" : "초";
+    return {
+      running,
+      time: fmt(phase === "done" ? totalSecs : infusionSecs + elapsed),
+      color: { infusing: "#e67e22", extracting: "#2ecc71", done: "#2ecc71" }[phase] || "#fff",
+      label: {
+        idle: en ? "Ready" : "준비",
+        infusing: en ? "Infusion" : "인퓨전",
+        extracting: `${en ? "Extraction" : "추출"} ${elapsed}${sec}`,
+        done: `${en ? "Infusion" : "인퓨전"} ${infusionSecs}${sec} + ${en ? "extraction" : "추출"} ${extractionSecs}${sec}`,
+      }[phase],
+      grams, flow: running ? scale.flow : 0,
+      progress: running && grams != null && goal > 0 ? grams / goal : null,
+      marker: phase !== "idle" && grams > 0 && d > 0 ? `1:${(grams / d).toFixed(1)}` : "",
+      next: goal > 0 && phase !== "done" ? `${en ? "Target" : "목표"} ${goal}g` : "",
+      hint: "",
+    };
+  };
+  const arActions = {
+    idle: [{ label: en ? "Start Infusion" : "인퓨전 시작", onClick: startInfusion, color: "#b9560f" }],
+    infusing: [{ label: en ? "Start Extraction" : "추출 시작", onClick: startExtraction, color: "#1e8449" }],
+    extracting: [{ label: en ? "Stop" : "종료", onClick: stop }],
+    done: [{ label: t?.timerReset || "초기화", onClick: reset }],
+  }[phase];
+
   return (
     <div>
+      {arOpen && (
+        <BrewArCamera hud={arHud()} actions={arActions} onRetake={reset} onClose={() => setArOpen(false)} lang={lang} />
+      )}
       {/* ── 수동 입력 행 3개 ── */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.2fr", gap: "8px", marginBottom: "10px" }}>
         {manualFields.map(({ lbl, val, onChange: oc, highlight }) => (
@@ -415,6 +453,7 @@ export default function Timer({
             </>
           )}
         </div>
+        <ArCameraButton onClick={() => setArOpen(true)} lang={lang} />
       </div>
     </div>
   );
