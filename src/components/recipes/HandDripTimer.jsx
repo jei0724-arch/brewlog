@@ -24,6 +24,8 @@
           → 단계 안내는 붓는 시점 기준: "붓기 시작 → 첫 방울" 시간(dropLag)만큼 앞당겨 0초 = 붓기 시작
             dropLag는 드로다운 모드에서 시작 버튼을 직접 누른 추출에서 첫 방울까지 잰 값으로 익히고,
             화면에서 직접 고칠 수도 있음 (기본 8초). 곡선은 그 사이를 0으로 채우고 firstDrop(초) 저장
+     · 첫 방울 기록: 드로다운 모드는 저울로 자동, 일반 모드(드리퍼+서버)는 무게로 알 수 없어
+       추출 중 "첫 방울" 버튼으로 기록 (타이머 기준 초, 소수 1자리) → 곡선 firstDrop
           → 단계 물량 자동 기록·목표 비교도 끔, 곡선에 setup: "server" 저장
      · 타이머 시작/종료/초기화를 저울 화면 타이머와 맞춰 보냄
    ─ "AR 카메라로 기록": 같은 타이머를 카메라 화면 위에 겹쳐 녹화 (BrewArCamera)
@@ -101,6 +103,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   const [dropLag, setDropLagState] = useState(readLag);      // { s: 초, learned: 지난 추출에서 잰 값인지 }
   const [lagMsg, setLagMsg] = useState("");                  // 방금 익힌 값 안내
   const firstDropRef = useRef(null);                         // 이번 추출의 첫 방울 시점(초)
+  const [firstDrop, setFirstDrop] = useState(null);          // 화면 표시용 사본
   const setDropLag = (sec, learned) => {
     const v = Math.max(0, Math.min(60, Math.round(sec)));
     setDropLagState({ s: v, learned });
@@ -176,6 +179,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     const lag = auto && drawdownPref ? dropLag.s : 0;
     const offset = back + lag;
     firstDropRef.current = auto && drawdownPref ? lag : null;
+    setFirstDrop(firstDropRef.current);
     setLagMsg("");
     setPhase("running");
     setElapsed(offset);
@@ -209,7 +213,8 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
       if (!drop) return;
       fired = true;
       const sec = (drop.startedAt - startAtRef.current) / 1000;
-      firstDropRef.current = Math.max(0, Math.round(sec));
+      firstDropRef.current = Math.max(0, Math.round(sec * 10) / 10);
+      setFirstDrop(firstDropRef.current);
       if (sec >= 1 && sec <= 60) {
         setDropLag(sec, true);
         setLagMsg(lang === "en"
@@ -289,6 +294,17 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   }, [elapsed, phase, isGuideMode, plan]);
 
   // 구간 기록 — 직전 기록 이후 흐른 시간을 이번 구간의 duration으로 저장
+  // 일반 모드: 서버에 첫 방울이 떨어지는 걸 보고 누름
+  const markDrop = useCallback(() => {
+    const sec = Math.max(0, Math.round((Date.now() - startAtRef.current) / 100) / 10);
+    firstDropRef.current = sec;
+    setFirstDrop(sec);
+  }, []);
+  const clearDrop = useCallback(() => {
+    firstDropRef.current = null;
+    setFirstDrop(null);
+  }, []);
+
   const lap = useCallback(() => {
     const dur = Math.max(0, elapsed - lastLapRef.current);
     lastLapRef.current = elapsed;
@@ -318,7 +334,8 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
       setLiveWeights(weights);
       onCurveChange?.({
         device: getScaleState().deviceName || "TIMEMORE", interval: 1, weights,
-        ...(lockedDrawdown ? { setup: "server", ...(firstDropRef.current != null ? { firstDrop: firstDropRef.current } : {}) } : {}),
+        ...(lockedDrawdown ? { setup: "server" } : {}),
+        ...(firstDropRef.current != null ? { firstDrop: firstDropRef.current } : {}),
       });
     }
   }, [clearTimer, elapsed, onChange, onCurveChange, lockedDrawdown]);
@@ -328,6 +345,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     clearTimer();
     setLagMsg("");
     firstDropRef.current = null;
+    setFirstDrop(null);
     setPhase("idle");
     setElapsed(0);
     baselineRef.current = 0;
@@ -377,6 +395,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   };
   const arActions = () => {
     if (phase === "running") return [
+      ...(scaleOn && !drawdown && firstDrop == null ? [{ label: en ? "First drop" : "첫 방울", onClick: markDrop, color: "#21618c" }] : []),
       { label: en ? "Add Stage" : "구간 추가", onClick: lap, color: "#b9560f" },
       { label: en ? "Stop" : "종료", onClick: stop },
     ];
@@ -398,7 +417,11 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
       <ScalePanel lang={lang} offset={phase === "running" ? baseline : null} />
       {scaleOn && (phase !== "idle" || referenceCurve) && (
         <ScaleCurveChart
-          curve={{ interval: 1, weights: phase === "idle" ? [] : liveWeights }}
+          curve={{
+            interval: 1, weights: phase === "idle" ? [] : liveWeights,
+            ...(phase !== "idle" && drawdown ? { setup: "server" } : {}),
+            ...(phase !== "idle" && firstDrop != null ? { firstDrop } : {}),
+          }}
           compare={referenceCurve || null}
           live={phase === "running"}
           minDuration={totalPlanned || 0}
@@ -452,6 +475,29 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
                 {lang === "en" ? "Last stage — finish when ready" : "마지막 단계예요 — 준비되면 종료하세요"}
               </div>
             )}
+          </div>
+        )}
+
+        {scaleOn && phase !== "idle" && (
+          <div style={{ marginTop: "4px", fontFamily: "'DM Sans', sans-serif", fontSize: "0.68rem", fontWeight: 600 }}>
+            {firstDrop != null ? (
+              <span style={{ color: "#2980b9" }}>
+                {en ? `First drop at ${firstDrop}s` : `첫 방울 ${firstDrop}초`}
+                {phase === "running" && !drawdown && (
+                  <button type="button" onClick={clearDrop}
+                    style={{ marginLeft: "6px", background: "none", border: "none", color: "var(--muted)", fontSize: "0.62rem", textDecoration: "underline", cursor: "pointer" }}>
+                    {en ? "undo" : "취소"}
+                  </button>
+                )}
+              </span>
+            ) : phase === "running" && drawdown ? (
+              <span style={{ color: "var(--muted)" }}>{en ? "Waiting for the first drop…" : "첫 방울 기다리는 중…"}</span>
+            ) : phase === "running" ? (
+              <button type="button" onClick={markDrop}
+                style={{ padding: "6px 12px", minHeight: "32px", borderRadius: "999px", border: "1px solid #2980b9", background: "#eef5fb", color: "#21618c", fontFamily: "'DM Sans', sans-serif", fontSize: "0.7rem", fontWeight: 600, cursor: "pointer" }}>
+                {en ? "Tap when the first drop falls" : "첫 방울 떨어지면 누르기"}
+              </button>
+            ) : null}
           </div>
         )}
 
