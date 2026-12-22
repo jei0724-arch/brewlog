@@ -14,6 +14,11 @@ const MAX_COMMENT_AGE_MS = 10 * 60 * 1000; // 방금 쓴 댓글만 (오래된 �
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 
+const skip = (res, reason, commentId) => {
+  console.log(`[notify-comment] skip: ${reason} (comment ${commentId})`);
+  return res.status(200).json({ sent: false, reason });
+};
+
 export default async function handler(req, res) {
   if (!cors(req, res)) return res.status(403).json({ error: "Forbidden" });
   if (req.method === "OPTIONS") return res.status(200).end();
@@ -49,25 +54,25 @@ export default async function handler(req, res) {
       tx.update(commentRef, { emailNotified: true });
       return c;
     });
-    if (comment.skip) return res.status(200).json({ sent: false, reason: comment.skip });
+    if (comment.skip) return skip(res, comment.skip, commentId);
 
     // 2) 레시피 → 작성자
     const recipeSnap = await db.collection("recipes").doc(comment.recipeId).get();
-    if (!recipeSnap.exists) return res.status(200).json({ sent: false, reason: "no-recipe" });
+    if (!recipeSnap.exists) return skip(res, "no-recipe", commentId);
     const recipe = recipeSnap.data();
     const authorUid = recipe.uid;
-    if (!authorUid || authorUid === caller.uid) return res.status(200).json({ sent: false, reason: "self" });
+    if (!authorUid || authorUid === caller.uid) return skip(res, "self", commentId);
 
     // 3) 받을 주소: 직접 등록한 알림 이메일 > 계정 이메일(Google 로그인)
     const prefSnap = await db.collection("userPrivate").doc(authorUid).get();
     const pref = prefSnap.exists ? prefSnap.data() : {};
-    if (pref.commentEmail === false) return res.status(200).json({ sent: false, reason: "opted-out" });
+    if (pref.commentEmail === false) return skip(res, "opted-out", commentId);
     let to = isRealEmail(pref.notifyEmail) ? pref.notifyEmail : null;
     if (!to) {
       const authorUser = await adminAuth().getUser(authorUid).catch(() => null);
       if (isRealEmail(authorUser?.email)) to = authorUser.email;
     }
-    if (!to) return res.status(200).json({ sent: false, reason: "no-email" });
+    if (!to) return skip(res, "no-email", commentId);
 
     // 4) 받는 사람별 시간당 상한
     const logRef = db.collection("mailLog").doc(authorUid);
@@ -81,7 +86,7 @@ export default async function handler(req, res) {
       tx.set(logRef, { windowStart: inWindow ? d.windowStart : now, count: count + 1 });
       return true;
     });
-    if (!allowed) return res.status(200).json({ sent: false, reason: "rate-limited" });
+    if (!allowed) return skip(res, "rate-limited", commentId);
 
     // 5) 발송
     const who     = comment.author || "누군가";
@@ -108,6 +113,7 @@ export default async function handler(req, res) {
 </div>`,
     });
 
+    console.log(`[notify-comment] sent (comment ${commentId})`);
     return res.status(200).json({ sent: true });
   } catch (e) {
     console.error("[notify-comment]", e);
