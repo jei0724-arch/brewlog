@@ -1,95 +1,157 @@
 /* ============================================================
    BREWLOG NOTE — src/components/feed/ScaleCurveChart.jsx
-   저울로 기록한 추출 무게 곡선 (레시피 상세, 핸드드립)
-   ─ curve = { device, interval(초), weights: [g, ...] }
-   ─ 무게 하나만 그림 (축 하나). 유량(g/s)은 마우스/터치 툴팁에만 표시
-   ─ stageEnds: 푸어 단계 경계 시점(초) — 옅은 세로선으로 표시
+   저울로 기록한 추출 무게 곡선
+   ─ curve   = { device, interval(초), weights: [g, ...] }
+   ─ compare = 비교할 다른 곡선 (점선으로 겹쳐 그림) — 선택
+   ─ live    = 추출 중 실시간 표시 (곡선 끝에 현재 위치 점, 툴팁 대신 현재값)
+   ─ target  = 목표 추출량(g) — 가로 점선
+   ─ stageEnds: 푸어 단계 경계 시점(초) — 옅은 세로선
    ─ recharts 없이 SVG로 직접 그림 (번들 크기 절약)
    ============================================================ */
 import { useState, useRef } from "react";
+import { fmtT, curveStats } from "../../utils/scaleCurve";
 
-const W = 320, H = 150;
+const W = 320, H = 160;
 const PAD = { l: 34, r: 10, t: 10, b: 22 };
 const font = "'DM Sans',sans-serif";
+const MAIN = "var(--espresso)";
+const CMP  = "#b07d54"; // latte 계열 — 비교 곡선
 
-function fmtT(s) {
-  const m = Math.floor(s / 60), sec = Math.round(s % 60);
-  return `${m}:${String(sec).padStart(2, "0")}`;
-}
 function niceMax(v) {
   if (v <= 0) return 10;
-  const step = v > 300 ? 100 : v > 100 ? 50 : 20;
-  return Math.ceil(v / step) * step;
+  const step = v > 300 ? 100 : v > 100 ? 50 : v > 40 ? 10 : 5;
+  return Math.ceil((v * 1.05) / step) * step;
 }
 
-export default function ScaleCurveChart({ curve, stageEnds = [], lang }) {
-  const [hover, setHover] = useState(null);
+const valueAt = (curve, t) => {
+  const w = curve?.weights || [];
+  if (!w.length) return null;
+  const i = Math.round(t / (curve.interval || 1));
+  return i < w.length ? w[i] : null; // 곡선이 끝난 뒤는 비교하지 않음
+};
+
+export default function ScaleCurveChart({
+  curve, compare = null, live = false, target = 0, stageEnds = [],
+  minDuration = 0, title, labels = {}, lang,
+}) {
+  const [hover, setHover] = useState(null); // 초 단위
   const svgRef = useRef(null);
   const weights = curve?.weights || [];
-  if (weights.length < 2) return null;
-
-  const dt = curve.interval || 1;
-  const totalT = (weights.length - 1) * dt;
-  const maxW = niceMax(Math.max(...weights));
-  const x = (t) => PAD.l + (t / totalT) * (W - PAD.l - PAD.r);
-  const y = (w) => PAD.t + (1 - Math.max(0, w) / maxW) * (H - PAD.t - PAD.b);
-  const path = weights.map((w, i) => `${i ? "L" : "M"}${x(i * dt).toFixed(1)},${y(w).toFixed(1)}`).join("");
-  const flowAt = (i) => {
-    const a = Math.max(0, i - 2), b = Math.min(weights.length - 1, i + 2);
-    return b > a ? (weights[b] - weights[a]) / ((b - a) * dt) : 0;
-  };
   const en = lang === "en";
-  const yTicks = [0, maxW / 2, maxW];
-  const finalW = weights[weights.length - 1];
+  if (weights.length < 2 && !live && (compare?.weights?.length || 0) < 2) return null;
+
+  const dt = curve?.interval || 1;
+  const mainT = Math.max(0, (weights.length - 1) * dt);
+  const cmpW = compare?.weights || [];
+  const cmpT = cmpW.length > 1 ? (cmpW.length - 1) * (compare.interval || 1) : 0;
+  const totalT = Math.max(mainT, cmpT, minDuration, 5);
+  const maxW = niceMax(Math.max(...(weights.length ? weights : [0]), ...(cmpW.length ? cmpW : [0]), target || 0));
+
+  const x = (t) => PAD.l + (t / totalT) * (W - PAD.l - PAD.r);
+  const y = (g) => PAD.t + (1 - Math.max(0, g) / maxW) * (H - PAD.t - PAD.b);
+  const toPath = (w, step) => w.map((g, i) => `${i ? "L" : "M"}${x(i * step).toFixed(1)},${y(g).toFixed(1)}`).join("");
+  const mainPath = weights.length > 1 ? toPath(weights, dt) : "";
+  const areaPath = mainPath ? `${mainPath}L${x(mainT).toFixed(1)},${y(0)}L${x(0)},${y(0)}Z` : "";
+  const cmpPath = cmpW.length > 1 ? toPath(cmpW, compare.interval || 1) : "";
+
+  const flowAt = (c, t) => {
+    const w = c?.weights || [], step = c?.interval || 1;
+    const i = Math.round(t / step), span = Math.max(1, Math.round(2 / step));
+    const a = Math.max(0, i - span), b = Math.min(w.length - 1, i + span);
+    return b > a ? Math.max(0, (w[b] - w[a]) / ((b - a) * step)) : 0;
+  };
 
   const onMove = (e) => {
+    if (live) return;
     const rect = svgRef.current.getBoundingClientRect();
     const px = ((e.clientX - rect.left) / rect.width) * W;
     const t = ((px - PAD.l) / (W - PAD.l - PAD.r)) * totalT;
-    const i = Math.round(Math.min(Math.max(t, 0), totalT) / dt);
-    setHover(i);
+    setHover(Math.min(Math.max(t, 0), totalT));
   };
 
-  const hi = hover != null ? hover : null;
-  const tipLeft = hi != null ? (x(hi * dt) / W) * 100 : 0;
+  const yTicks = [0, maxW / 2, maxW];
+  const xTicks = [0, totalT / 2, totalT];
+  const lastW = weights.length ? weights[weights.length - 1] : 0;
+  const hMain = hover != null ? valueAt(curve, hover) : null;
+  const hCmp  = hover != null && compare ? valueAt(compare, hover) : null;
+  const tipLeft = hover != null ? (x(hover) / W) * 100 : 0;
+  const mainLabel = labels.main || (en ? "This brew" : "이번 기록");
+  const cmpLabel  = labels.compare || (en ? "Compared" : "비교 기록");
 
   return (
     <div style={{ marginBottom: "12px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "4px" }}>
-        <span style={{ fontFamily: font, fontSize: "0.68rem", fontWeight: 700, color: "var(--muted)", letterSpacing: "0.06em", textTransform: "uppercase" }}>
-          {en ? "Scale log" : "저울 기록"}
-        </span>
-        <span style={{ fontFamily: font, fontSize: "0.7rem", color: "var(--muted)" }}>
-          {en ? "Final" : "최종"} <b style={{ color: "var(--espresso)" }}>{Math.round(finalW)}g</b> · {fmtT(totalT)}
-        </span>
-      </div>
+      {title !== null && (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "4px", gap: "8px" }}>
+          <span style={{ fontFamily: font, fontSize: "0.72rem", fontWeight: 600, color: "var(--espresso)" }}>
+            {title || (en ? "Scale log" : "저울 기록")}
+          </span>
+          <span style={{ fontFamily: font, fontSize: "0.72rem", color: "var(--muted)", whiteSpace: "nowrap" }}>
+            {live ? (en ? "Now " : "현재 ") : (en ? "Final " : "최종 ")}
+            <b style={{ color: "var(--espresso)" }}>{lastW.toFixed(live ? 1 : 0)}g</b> · {fmtT(mainT)}
+          </span>
+        </div>
+      )}
+
+      {compare && (
+        <div style={{ display: "flex", gap: "12px", fontFamily: font, fontSize: "0.68rem", color: "var(--muted)", marginBottom: "4px" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+            <svg width="16" height="4"><line x1="0" y1="2" x2="16" y2="2" stroke={MAIN} strokeWidth="2.5" /></svg>{mainLabel}
+          </span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", minWidth: 0 }}>
+            <svg width="16" height="4" style={{ flexShrink: 0 }}><line x1="0" y1="2" x2="16" y2="2" stroke={CMP} strokeWidth="2" strokeDasharray="4 3" /></svg>
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cmpLabel}</span>
+          </span>
+        </div>
+      )}
+
       <div style={{ position: "relative" }}>
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} width="100%" role="img"
           aria-label={en
-            ? `Weight over time: ${Math.round(finalW)} g in ${fmtT(totalT)}`
-            : `시간별 무게: ${fmtT(totalT)} 동안 ${Math.round(finalW)}g`}
+            ? `Weight over time: ${Math.round(lastW)} g in ${fmtT(mainT)}`
+            : `시간별 무게: ${fmtT(mainT)} 동안 ${Math.round(lastW)}g`}
           style={{ display: "block", touchAction: "pan-y" }}
           onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}>
+          <defs>
+            <linearGradient id="curveFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#b07d54" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#b07d54" stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
           {yTicks.map((v) => (
             <g key={v}>
               <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} stroke="var(--divider)" strokeWidth="1" />
-              <text x={PAD.l - 5} y={y(v) + 3} textAnchor="end" fontSize="9" fontFamily={font} fill="var(--muted)">{v}g</text>
+              <text x={PAD.l - 5} y={y(v) + 3} textAnchor="end" fontSize="9" fontFamily={font} fill="var(--muted)">{Math.round(v)}g</text>
             </g>
+          ))}
+          {xTicks.map((t, i) => (
+            <text key={i} x={x(t)} y={H - 6} textAnchor={i === 0 ? "start" : i === 2 ? "end" : "middle"} fontSize="9" fontFamily={font} fill="var(--muted)">{fmtT(t)}</text>
           ))}
           {stageEnds.filter((t) => t > 0 && t < totalT).map((t, i) => (
             <line key={i} x1={x(t)} x2={x(t)} y1={PAD.t} y2={H - PAD.b} stroke="var(--steam)" strokeWidth="1" strokeDasharray="3 3" />
           ))}
-          <text x={PAD.l} y={H - 6} fontSize="9" fontFamily={font} fill="var(--muted)">0:00</text>
-          <text x={W - PAD.r} y={H - 6} textAnchor="end" fontSize="9" fontFamily={font} fill="var(--muted)">{fmtT(totalT)}</text>
-          <path d={path} fill="none" stroke="var(--espresso)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-          {hi != null && (
+          {target > 0 && (
+            <g>
+              <line x1={PAD.l} x2={W - PAD.r} y1={y(target)} y2={y(target)} stroke="#27ae60" strokeWidth="1" strokeDasharray="2 3" />
+              <text x={W - PAD.r} y={y(target) - 3} textAnchor="end" fontSize="9" fontFamily={font} fill="#27ae60">{en ? "target" : "목표"} {Math.round(target)}g</text>
+            </g>
+          )}
+          {cmpPath && <path d={cmpPath} fill="none" stroke={CMP} strokeWidth="1.8" strokeDasharray="5 4" strokeLinejoin="round" opacity="0.9" />}
+          {areaPath && <path d={areaPath} fill="url(#curveFill)" />}
+          {mainPath && <path d={mainPath} fill="none" stroke={MAIN} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />}
+          {live && weights.length > 0 && (
+            <circle cx={x(mainT)} cy={y(lastW)} r="4.5" fill="#27ae60" stroke="var(--cream)" strokeWidth="2">
+              <animate attributeName="r" values="4;6;4" dur="1.2s" repeatCount="indefinite" />
+            </circle>
+          )}
+          {hover != null && (
             <>
-              <line x1={x(hi * dt)} x2={x(hi * dt)} y1={PAD.t} y2={H - PAD.b} stroke="var(--muted)" strokeWidth="1" />
-              <circle cx={x(hi * dt)} cy={y(weights[hi])} r="4" fill="var(--espresso)" stroke="var(--cream)" strokeWidth="2" />
+              <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={H - PAD.b} stroke="var(--muted)" strokeWidth="1" />
+              {hMain != null && <circle cx={x(hover)} cy={y(hMain)} r="4" fill={MAIN} stroke="var(--cream)" strokeWidth="2" />}
+              {hCmp != null && <circle cx={x(hover)} cy={y(hCmp)} r="3.5" fill={CMP} stroke="var(--cream)" strokeWidth="2" />}
             </>
           )}
         </svg>
-        {hi != null && (
+        {hover != null && (hMain != null || hCmp != null) && (
           <div style={{
             position: "absolute", top: 0, left: `${tipLeft}%`,
             transform: `translateX(${tipLeft > 60 ? "-105%" : "5%"})`,
@@ -97,11 +159,45 @@ export default function ScaleCurveChart({ curve, stageEnds = [], lang }) {
             padding: "4px 7px", fontFamily: font, fontSize: "0.66rem", color: "var(--espresso)",
             pointerEvents: "none", whiteSpace: "nowrap", boxShadow: "0 2px 6px rgba(0,0,0,0.08)",
           }}>
-            <div style={{ color: "var(--muted)" }}>{fmtT(hi * dt)}</div>
-            <div><b>{weights[hi].toFixed(1)}g</b> · {Math.max(0, flowAt(hi)).toFixed(1)} g/s</div>
+            <div style={{ color: "var(--muted)" }}>{fmtT(hover)}</div>
+            {hMain != null && <div><b>{hMain.toFixed(1)}g</b> · {flowAt(curve, hover).toFixed(1)} g/s</div>}
+            {hCmp != null && (
+              <div style={{ color: CMP }}>
+                {compare && hMain != null ? `${en ? "vs" : "비교"} ${hCmp.toFixed(1)}g (${hMain - hCmp >= 0 ? "+" : ""}${(hMain - hCmp).toFixed(1)})` : `${hCmp.toFixed(1)}g`}
+              </div>
+            )}
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// 두 곡선의 차이 요약 (이번 − 비교). 같은 값이면 "같음"
+export function CurveDiff({ curve, compare, lang }) {
+  const a = curveStats(curve), b = curveStats(compare);
+  if (!a || !b) return null;
+  const en = lang === "en";
+  const rows = [
+    { label: en ? "Final" : "최종량", a: `${Math.round(a.final)}g`, d: a.final - b.final, unit: "g", digits: 0 },
+    { label: en ? "Time" : "총 시간", a: fmtT(a.duration), d: a.duration - b.duration, unit: en ? "s" : "초", digits: 0 },
+    { label: en ? "Avg flow" : "평균 유량", a: `${a.avgFlow.toFixed(1)}g/s`, d: a.avgFlow - b.avgFlow, unit: "", digits: 1 },
+    { label: en ? "Peak flow" : "최대 유량", a: `${a.peakFlow.toFixed(1)}g/s`, d: a.peakFlow - b.peakFlow, unit: "", digits: 1 },
+  ];
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "6px", marginBottom: "12px" }}>
+      {rows.map((r) => {
+        const v = Number(r.d.toFixed(r.digits));
+        return (
+          <div key={r.label} style={{ background: "var(--foam)", border: "1px solid var(--divider)", borderRadius: "8px", padding: "7px 4px", textAlign: "center", fontFamily: font, minWidth: 0 }}>
+            <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--espresso)", whiteSpace: "nowrap" }}>{r.a}</div>
+            <div style={{ fontSize: "0.66rem", fontWeight: 600, color: v === 0 ? "var(--muted)" : "#b07d54", marginTop: "1px", whiteSpace: "nowrap" }}>
+              {v === 0 ? (en ? "same" : "같음") : `${v > 0 ? "+" : ""}${v.toFixed(r.digits)}${r.unit}`}
+            </div>
+            <div style={{ fontSize: "0.62rem", color: "var(--muted)", marginTop: "1px" }}>{r.label}</div>
+          </div>
+        );
+      })}
     </div>
   );
 }

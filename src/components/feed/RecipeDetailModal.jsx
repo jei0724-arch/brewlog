@@ -10,7 +10,7 @@
    ─ 공유 카드 생성 (html2canvas + Web Share API)
    ============================================================ */
 import { useState, useEffect } from "react";
-import ScaleCurveChart from "./ScaleCurveChart";
+import ScaleCurveSection from "./ScaleCurveSection";
 import {
   collection, doc, addDoc, updateDoc, deleteDoc,
   query, where, onSnapshot, serverTimestamp,
@@ -29,7 +29,7 @@ export default function RecipeDetailModal({
   onLike, onEdit, onDelete, onRequireAuth,
   onFollow, isFollowing, onBookmark, isBookmarked,
   onCompare, onCopyRecipe, onAuthorClick,
-  onTagClick, activeTag,
+  onTagClick, activeTag, allRecipes = [],
   lang = "ko",
 }) {
   const t        = I18N[lang];
@@ -247,9 +247,8 @@ export default function RecipeDetailModal({
                   </span>
                 </div>
 
-                {recipe.scaleCurve?.weights?.length > 1 && (
-                  <ScaleCurveChart curve={recipe.scaleCurve} stageEnds={stages.map(st => st.end)} lang={lang} />
-                )}
+                <ScaleCurveSection recipe={recipe} allRecipes={allRecipes} currentUid={currentUid}
+                  stageEnds={stages.map(st => st.end)} lang={lang} />
 
                 {hasStages ? (
                   <>
@@ -352,6 +351,11 @@ export default function RecipeDetailModal({
           <div className="stat"><span className="stat-val">{recipe.espressoMl?`${recipe.espressoMl}ml`:"—"}</span><span className="stat-label">{t.statMl}</span></div>
           {recipe.waterTemp && <div className="stat"><span className="stat-val">{recipe.waterTemp}°C</span><span className="stat-label">{lang==="en"?"Temp":"물온도"}</span></div>}
         </div>
+        )}
+
+        {/* 저울 곡선 (에스프레소 등 — 핸드드립은 위 타임라인 안에 표시) */}
+        {recipe.menuId !== "hand_drip" && (
+          <ScaleCurveSection recipe={recipe} allRecipes={allRecipes} currentUid={currentUid} lang={lang} />
         )}
 
         {/* 추출 비율 */}

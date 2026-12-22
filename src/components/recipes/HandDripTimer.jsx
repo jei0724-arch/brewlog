@@ -21,6 +21,7 @@ import {
   useScale, getScaleState, subscribeScale, tareScale, scaleTimerStart, scaleTimerPause, scaleTimerReset,
 } from "../../hooks/useScale";
 import ScalePanel from "./ScalePanel";
+import ScaleCurveChart from "../feed/ScaleCurveChart";
 import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
 
 const AUTO_START_GRAMS = 2;
@@ -48,13 +49,25 @@ function alertStage() {
   if (navigator.vibrate) navigator.vibrate([200, 80, 200]);
 }
 
-export default function HandDripTimer({ value, pourStages, onChange, onStagesChange, onCurveChange, lang }) {
+// 1초 간격 기록의 빈 칸을 직전 값으로 채워 0..n 길이 배열로
+function fillGaps(raw, n) {
+  const out = [];
+  let last = 0;
+  for (let i = 0; i <= n; i++) {
+    if (raw[i] != null) last = raw[i];
+    out.push(last);
+  }
+  return out;
+}
+
+export default function HandDripTimer({ value, pourStages, onChange, onStagesChange, onCurveChange, referenceCurve, referenceLabel, lang }) {
   const [phase, setPhase] = useState("idle"); // idle | running | done
   const [elapsed, setElapsed] = useState(0);
   const [armedRaw, setArmed] = useState(false); // 영점 후 무게 감지 대기 중
   const [arOpen, setArOpen] = useState(false);
   const [guided, setGuided] = useState(false); // 시작할 때 이미 계획된 구간이 있었는지 (AR 화면 문구용)
   const curveRef = useRef([]);               // 1초 간격 무게 기록 (index = 경과 초)
+  const [liveWeights, setLiveWeights] = useState([]); // 실시간 그래프용 (빈 칸은 직전 값으로 채움)
   const scale = useScale();
   const scaleOn = scale.status === "connected";
   const armed = armedRaw && scaleOn; // 저울 연결이 끊기면 대기도 자동 해제
@@ -97,6 +110,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     firedRef.current = new Set();
     const sc = getScaleState();
     curveRef.current = sc.status === "connected" && sc.grams != null ? [Math.round(sc.grams * 10) / 10] : [];
+    setLiveWeights(curveRef.current.slice());
     if (sc.status === "connected") scaleTimerStart();
     intervalRef.current = setInterval(() => setElapsed(p => p + 1), 1000);
   }, [clearTimer, isGuideMode]);
@@ -107,6 +121,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     const sc = getScaleState();
     if (sc.status !== "connected" || sc.grams == null) return;
     curveRef.current[elapsed] = Math.round(sc.grams * 10) / 10;
+    setLiveWeights(fillGaps(curveRef.current, elapsed));
   }, [elapsed, phase]);
 
   // 영점 후 자동 시작 — 물이 떨어져 무게가 오르면 시작
@@ -156,12 +171,8 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     // 무게 기록이 있으면 곡선으로 저장 (빈 칸은 직전 값으로 채움)
     const raw = curveRef.current;
     if (raw.some((w) => w != null) && raw.length > 1) {
-      const weights = [];
-      let last = 0;
-      for (let i = 0; i <= elapsed; i++) {
-        if (raw[i] != null) last = raw[i];
-        weights.push(last);
-      }
+      const weights = fillGaps(raw, elapsed);
+      setLiveWeights(weights);
       onCurveChange?.({ device: getScaleState().deviceName || "TIMEMORE", interval: 1, weights });
     }
   }, [clearTimer, elapsed, onChange, onCurveChange]);
@@ -174,6 +185,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     lastLapRef.current = 0;
     firedRef.current = new Set();
     curveRef.current = [];
+    setLiveWeights([]);
     if (getScaleState().status === "connected") scaleTimerReset();
   }, [clearTimer]);
 
@@ -231,6 +243,18 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
         <BrewArCamera hud={arHud()} actions={arActions()} onRetake={reset} onClose={() => setArOpen(false)} lang={lang} />
       )}
       <ScalePanel lang={lang} />
+      {scaleOn && (phase !== "idle" || referenceCurve) && (
+        <ScaleCurveChart
+          curve={{ interval: 1, weights: phase === "idle" ? [] : liveWeights }}
+          compare={referenceCurve || null}
+          live={phase === "running"}
+          minDuration={totalPlanned || 0}
+          stageEnds={plan.map((st) => st.end)}
+          title={phase === "running" ? (en ? "Live pour curve" : "실시간 추출 곡선") : undefined}
+          labels={{ compare: referenceLabel }}
+          lang={lang}
+        />
+      )}
       {isGuideMode && (
         <div style={{ fontSize: "0.62rem", fontWeight: 700, color: "var(--latte)", textAlign: "center", marginBottom: "6px", letterSpacing: "0.04em", textTransform: "uppercase" }}>
           {lang === "en"

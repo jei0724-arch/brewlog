@@ -12,6 +12,26 @@ import { I18N }       from "../../constants/localization";
 import { COFFEE_MENUS } from "../../constants/coffeeMenus";
 import { translateFields, hasKorean } from "../../utils/translate";
 
+// 저울 곡선 미니 그래프 (카드용)
+function CurveSparkline({ curve, lang }) {
+  const w = curve?.weights || [];
+  if (w.length < 2) return null;
+  const max = Math.max(...w, 1), n = w.length - 1, W = 100, H = 28;
+  const pts = w.map((g, i) => `${((i / n) * W).toFixed(1)},${(H - (Math.max(0, g) / max) * (H - 2) - 1).toFixed(1)}`).join(" ");
+  const secs = Math.round(n * (curve.interval || 1));
+  return (
+    <div style={{ display:"flex", alignItems:"center", gap:"10px", margin:"0 0 0.6rem", padding:"6px 10px", background:"var(--foam)", border:"1px solid var(--divider)", borderRadius:"8px" }}>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" style={{ flex:1, height:"28px", display:"block" }} aria-hidden="true">
+        <polygon points={`0,${H} ${pts} ${W},${H}`} fill="#b07d54" opacity="0.15" />
+        <polyline points={pts} fill="none" stroke="var(--espresso)" strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+      </svg>
+      <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.66rem", color:"var(--muted)", whiteSpace:"nowrap" }}>
+        {lang==="en" ? "Scale" : "저울"} · {Math.round(w[w.length-1])}g / {Math.floor(secs/60)}:{String(secs%60).padStart(2,"0")}
+      </span>
+    </div>
+  );
+}
+
 export default function RecipeCard({
   recipe, currentUid, onDelete, onEdit, onLike, onBookmark,
   isBookmarked, onFollow, isFollowing, onCardClick, onCompare,
@@ -107,6 +127,8 @@ export default function RecipeCard({
         <div className="stat"><span className="stat-val">{recipe.espressoMl}ml</span><span className="stat-label">{t.statMl}</span></div>
         {recipe.waterTemp && <div className="stat"><span className="stat-val">{recipe.waterTemp}°C</span><span className="stat-label">{lang==="en"?"Temp":"물온도"}</span></div>}
       </div>
+
+      <CurveSparkline curve={recipe.scaleCurve} lang={lang} />
 
       {parseFloat(recipe.diluteMl) > 0 && (
         <div className="card-dilution">

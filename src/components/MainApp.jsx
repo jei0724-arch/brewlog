@@ -1118,6 +1118,7 @@ Response format (JSON only): {"tip":"tip in 3 sentences","recipeTitle":"recommen
       {detailRecipe && (
         <RecipeDetailModal
           recipe={detailRecipe}
+          allRecipes={recipes}
           currentUid={user?.uid}
           currentUser={user}
           onRequireAuth={onRequireAuth}
@@ -1151,7 +1152,7 @@ Response format (JSON only): {"tip":"tip in 3 sentences","recipeTitle":"recommen
         />
       )}
       {showModal && (
-        <RecipeModal user={user} editTarget={editTarget} lang={lang} recipes={recipes.filter(r=>r.uid===user?.uid).slice(0,5)}
+        <RecipeModal user={user} editTarget={editTarget} lang={lang} recipes={recipes.filter(r=>r.uid===user?.uid)}
           onClose={()=>window.history.go(-1)}
           onSave={(updated)=>{
             loadRecipes();

@@ -705,6 +705,20 @@ export default function RecipeModal({
     setActiveRecentId(r.id);
   };
 
+  // ── 비교 기준 곡선: 불러온 기록 > 같은 메뉴의 가장 최근 내 기록 (저울 곡선이 있는 것) ──
+  const referenceRecipe = (() => {
+    if (!selectedMenu || !user?.uid) return null;
+    const hasCurve = (r) => r?.scaleCurve?.weights?.length > 1;
+    const applied = recipes.find((r) => r.id === activeRecentId);
+    if (hasCurve(applied) && applied.menuId === selectedMenu) return applied;
+    return recipes
+      .filter((r) => r.uid === user.uid && r.menuId === selectedMenu && hasCurve(r) && r.id !== editTarget?.id)
+      .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0))[0] || null;
+  })();
+  const referenceLabel = referenceRecipe
+    ? `${lang === "en" ? "Last" : "지난"} · ${referenceRecipe.bean || ""} ${referenceRecipe.createdAt?.toDate?.()?.toLocaleDateString(lang === "en" ? "en-US" : "ko-KR", { month: "numeric", day: "numeric" }) || ""}`.trim()
+    : "";
+
   // ── AI 레시피 가져오기 (인스타 캡션/블로그 텍스트 → 폼 자동 채움) ──
   const [aiImportText,  setAiImportText]  = useState("");
   const [aiImporting,   setAiImporting]   = useState(false);
@@ -902,7 +916,7 @@ export default function RecipeModal({
         pourStages:      selectedMenu === "hand_drip"
           ? (form.pourStages || []).filter(s => (parseInt(s.time) || 0) > 0 || (parseInt(s.amount) || 0) > 0)
           : [],
-        scaleCurve:      selectedMenu === "hand_drip" && form.scaleCurve?.weights?.length > 1 ? form.scaleCurve : null,
+        scaleCurve:      form.scaleCurve?.weights?.length > 1 ? form.scaleCurve : null,
         igUrl:           (form.igUrl || "").trim(),
         recipeSteps:     (form.recipeSteps || [])
           .map(sec => ({
@@ -1806,6 +1820,8 @@ export default function RecipeModal({
                 pourStages={form.pourStages}
                 onChange={(v) => { set("seconds", v); setErrors((p) => ({ ...p, seconds:false })); }}
                 onStagesChange={setPourStages}
+                referenceCurve={referenceRecipe?.scaleCurve}
+                referenceLabel={referenceLabel}
                 onCurveChange={(c) => {
                   // 저울 기록의 마지막 무게 = 실제로 부은 총 물량 → 추출량에도 반영
                   const last = c?.weights?.[c.weights.length - 1];
@@ -1823,6 +1839,9 @@ export default function RecipeModal({
                 dose={form.gram}
                 targetYield={form.espressoMl}
                 onYieldChange={(v) => { set("espressoMl", v); setErrors((p) => ({ ...p, espressoMl:false })); }}
+                onCurveChange={(c) => set("scaleCurve", c)}
+                referenceCurve={referenceRecipe?.scaleCurve}
+                referenceLabel={referenceLabel}
                 lang={lang} t={t}
               />
             )}

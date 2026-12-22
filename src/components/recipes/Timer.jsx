@@ -16,6 +16,7 @@ import {
   useScale, getScaleState, tareScale, scaleTimerStart, scaleTimerPause, scaleTimerReset,
 } from "../../hooks/useScale";
 import ScalePanel from "./ScalePanel";
+import ScaleCurveChart from "../feed/ScaleCurveChart";
 import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
 
 const SETTLE_MS = 3000; // 종료 후 마지막 방울까지 기다리는 시간
@@ -34,6 +35,16 @@ function beep() {
   navigator.vibrate?.([200, 80, 200]);
 }
 const round1 = (g) => Math.max(0, Math.round(g * 10) / 10);
+const CURVE_STEP = 0.5; // 에스프레소 곡선 기록 간격(초)
+function fillGaps(raw, n) {
+  const out = [];
+  let last = 0;
+  for (let i = 0; i <= n; i++) {
+    if (raw[i] != null) last = raw[i];
+    out.push(last);
+  }
+  return out;
+}
 
 // ── 포맷 헬퍼 ───────────────────────────────────────────────────
 function fmt(s) {
@@ -53,7 +64,7 @@ const PHASE_COLOR = {
 // ─────────────────────────────────────────────────────────────────
 export default function Timer({
   value, infusionValue, onChange, onInfusionChange, lang, t,
-  dose, targetYield, onYieldChange,
+  dose, targetYield, onYieldChange, onCurveChange, referenceCurve, referenceLabel,
 }) {
   // phase: "idle" | "infusing" | "extracting" | "done"
   const [phase,          setPhase]          = useState("idle");
@@ -73,7 +84,36 @@ export default function Timer({
   const settleRef  = useRef(null);
   const targetHitRef = useRef(false);
   const [target, setTarget] = useState(0); // 인퓨전 시작 시점의 목표 추출량
-  useEffect(() => () => clearTimeout(settleRef.current), []);
+  // 추출 곡선 — 인퓨전 시작(영점 직후)부터 0.5초 간격 기록
+  const curveRef  = useRef([]);
+  const sampleRef = useRef(null);
+  const t0Ref     = useRef(0);
+  const [liveWeights, setLiveWeights] = useState([]);
+  const stopSampling = () => { clearInterval(sampleRef.current); sampleRef.current = null; };
+  const startSampling = () => {
+    stopSampling();
+    curveRef.current = [];
+    t0Ref.current = Date.now();
+    const sample = () => {
+      const sc = getScaleState();
+      if (sc.status !== "connected" || sc.grams == null) return;
+      const idx = Math.round((Date.now() - t0Ref.current) / (CURVE_STEP * 1000));
+      curveRef.current[idx] = round1(sc.grams);
+      setLiveWeights(fillGaps(curveRef.current, idx));
+    };
+    sample();
+    sampleRef.current = setInterval(sample, CURVE_STEP * 1000);
+  };
+  const finishCurve = () => {
+    stopSampling();
+    const raw = curveRef.current;
+    if (raw.length > 1) {
+      const weights = fillGaps(raw, raw.length - 1);
+      setLiveWeights(weights);
+      onCurveChange?.({ device: getScaleState().deviceName || "TIMEMORE", interval: CURVE_STEP, weights });
+    }
+  };
+  useEffect(() => () => { clearTimeout(settleRef.current); stopSampling(); }, []);
 
   const running = phase === "infusing" || phase === "extracting";
 
@@ -109,11 +149,12 @@ export default function Timer({
     setYieldG(null);
     targetHitRef.current = false;
     setTarget(parseFloat(targetYield) || 0);
+    setLiveWeights([]);
     if (getScaleState().status === "connected") {
-      tareScale().then(() => scaleTimerStart());
+      tareScale().then(() => { scaleTimerStart(); startSampling(); });
     }
     intervalRef.current = setInterval(tick, 1000);
-  }, [clearTimer, targetYield]);
+  }, [clearTimer, targetYield]); // eslint-disable-line react-hooks/exhaustive-deps -- startSampling은 ref·setState만 사용
 
   // ── 추출 시작 (인퓨전 → 추출 전환) ────────────────────────────
   const startExtraction = useCallback(() => {
@@ -152,9 +193,12 @@ export default function Timer({
           onYieldChange?.(String(fin));
         }
         setSettling(false);
+        finishCurve();
       }, SETTLE_MS);
+    } else {
+      stopSampling();
     }
-  }, [clearTimer, elapsed, infusionSecs, onChange, onInfusionChange, onYieldChange]);
+  }, [clearTimer, elapsed, infusionSecs, onChange, onInfusionChange, onYieldChange]); // eslint-disable-line react-hooks/exhaustive-deps -- finishCurve는 ref·setState만 사용
 
   // ── 리셋 ──────────────────────────────────────────────────────
   const reset = useCallback(() => {
@@ -166,6 +210,9 @@ export default function Timer({
     clearTimeout(settleRef.current);
     setSettling(false);
     setYieldG(null);
+    stopSampling();
+    curveRef.current = [];
+    setLiveWeights([]);
     if (getScaleState().status === "connected") scaleTimerReset();
   }, [clearTimer]);
 
@@ -285,6 +332,18 @@ export default function Timer({
       {/* ── 타이머 박스 ── */}
       <div className="timer-box">
         <ScalePanel lang={lang} />
+        {scaleOn && (phase !== "idle" || referenceCurve) && (
+          <ScaleCurveChart
+            curve={{ interval: CURVE_STEP, weights: phase === "idle" ? [] : liveWeights }}
+            compare={referenceCurve || null}
+            live={running || settling}
+            target={running ? target : parseFloat(targetYield) || 0}
+            minDuration={30}
+            title={running ? (lang === "en" ? "Live extraction curve" : "실시간 추출 곡선") : undefined}
+            labels={{ compare: referenceLabel }}
+            lang={lang}
+          />
+        )}
         {scaleOn && phase === "idle" && (
           <div style={{ fontSize: "0.66rem", color: "var(--muted)", textAlign: "center", marginBottom: "8px", fontFamily: "'DM Sans', sans-serif" }}>
             {lang === "en"
