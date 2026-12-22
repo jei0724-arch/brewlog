@@ -14,6 +14,9 @@
        (utils/scale/pourDetect — 영점 안 맞춰도 됨, 붓기 직전 무게를 기준으로 뺌)
      · 1초마다 "부은 물의 양"(현재 무게 − 기준)을 모아 실시간 그래프로 그리고,
        종료 시 onCurveChange({ device, interval, weights }) 호출
+     · 자동 종료(기본 켬, 끌 수 있음): 계획된 단계 중 가장 큰 물량(= 마지막 단계 누적 물량)의
+       95% 이상 부은 뒤 무게가 4초 넘게 멈추면 종료. 뜸·푸어 사이 정체에는 반응하지 않음.
+       무게가 마지막으로 늘어난 시점을 끝으로 보고 시간·곡선을 거기까지로 기록
      · 타이머 시작/종료/초기화를 저울 화면 타이머와 맞춰 보냄
    ─ "AR 카메라로 기록": 같은 타이머를 카메라 화면 위에 겹쳐 녹화 (BrewArCamera)
    ============================================================ */
@@ -24,11 +27,14 @@ import {
 } from "../../hooks/useScale";
 import ScalePanel from "./ScalePanel";
 import ScaleCurveChart from "../feed/ScaleCurveChart";
-import { createPourDetector } from "../../utils/scale/pourDetect";
+import { createPourDetector, createStallDetector } from "../../utils/scale/pourDetect";
 import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
 
 const AUTO_KEY = "brewlog.scale.autoStart";
 const readAuto = () => { try { return localStorage.getItem(AUTO_KEY) !== "0"; } catch { return true; } };
+const STOP_KEY = "brewlog.handdrip.autoStop";
+const readStop = () => { try { return localStorage.getItem(STOP_KEY) !== "0"; } catch { return true; } };
+const FINAL_RATIO = 0.95; // 마지막 단계 물량의 이만큼 부었으면 "다 부었다"로 봄
 const round1 = (g) => Math.round(g * 10) / 10;
 
 function fmt(s) {
@@ -69,6 +75,9 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   const [phase, setPhase] = useState("idle"); // idle | running | done
   const [elapsed, setElapsed] = useState(0);
   const [autoStart, setAutoStartState] = useState(readAuto); // 물이 떨어지면 자동 시작
+  const [autoStop, setAutoStopState] = useState(readStop);   // 마지막 물량 + 무게 멈춤 → 자동 종료
+  const [stopReason, setStopReason] = useState(null);        // "stall" | null(직접 종료)
+  const stopRef = useRef(null);
   const baselineRef = useRef(0);             // 붓기 시작 때 무게 (곡선·목표는 이 값을 뺀 "부은 물")
   const [baseline, setBaseline] = useState(0); // 화면 표시용 사본
   const [arOpen, setArOpen] = useState(false);
@@ -79,6 +88,10 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   const scaleOn = scale.status === "connected";
   const armed = autoStart && scaleOn && phase === "idle"; // 붓기 감지 대기 중
   const netGrams = scaleOn && scale.grams != null ? scale.grams - (phase === "running" ? baseline : 0) : null;
+  const setAutoStop = (v) => {
+    setAutoStopState(v);
+    try { localStorage.setItem(STOP_KEY, v ? "1" : "0"); } catch { /* 저장소 막힘 */ }
+  };
   const setAutoStart = (v) => {
     setAutoStartState(v);
     try { localStorage.setItem(AUTO_KEY, v ? "1" : "0"); } catch { /* 저장소 막힘 */ }
@@ -105,6 +118,9 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   }, [pourStages]);
   const isGuideMode = plan.length > 0;
   const totalPlanned = plan.length ? plan[plan.length - 1].end : 0;
+  // 계획된 마지막(가장 큰) 누적 물량 — 가이드 모드에서만
+  const plannedFinal = isGuideMode ? Math.max(0, ...plan.map((st) => parseInt(st.amount) || 0)) : 0;
+  const [finalTarget, setFinalTarget] = useState(0); // 시작 시점에 고정 (도중 "구간 추가"로 안 바뀌게)
 
   const clearTimer = useCallback(() => {
     clearInterval(intervalRef.current);
@@ -125,6 +141,8 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     setPhase("running");
     setElapsed(offset);
     setGuided(isGuideMode);
+    setFinalTarget(plannedFinal);
+    setStopReason(null);
     lastLapRef.current = 0;
     firedRef.current = new Set();
     curveRef.current = on ? [0] : [];
@@ -132,7 +150,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     setLiveWeights(on ? fillGaps(curveRef.current, offset) : []);
     if (sc.status === "connected") scaleTimerStart();
     intervalRef.current = setInterval(() => setElapsed(p => p + 1), 1000);
-  }, [clearTimer, isGuideMode]);
+  }, [clearTimer, isGuideMode, plannedFinal]);
 
   // 저울 연결 중이면 1초마다 무게 기록
   useEffect(() => {
@@ -142,6 +160,21 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     curveRef.current[elapsed] = Math.max(0, round1(sc.grams - baselineRef.current));
     setLiveWeights(fillGaps(curveRef.current, elapsed));
   }, [elapsed, phase]);
+
+  // 자동 종료 — 마지막 단계 물량의 95% 이상 부은 뒤 무게가 멈추면 종료 (저울 알림 직접 구독)
+  useEffect(() => {
+    if (phase !== "running" || !scaleOn || !autoStop || finalTarget <= 0) return;
+    const stall = createStallDetector({ minGrams: finalTarget * FINAL_RATIO });
+    let lastAt = 0;
+    let done = false;
+    return subscribeScale(() => {
+      const sc = getScaleState();
+      if (done || sc.status !== "connected" || sc.grams == null || sc.updatedAt === lastAt) return;
+      lastAt = sc.updatedAt;
+      const r = stall(sc.grams - baselineRef.current, sc.updatedAt);
+      if (r) { done = true; alertStage(); stopRef.current?.({ reason: "stall", endedAt: r.endedAt }); }
+    });
+  }, [phase, scaleOn, autoStop, finalTarget]);
 
   // 자동 시작 — 물이 떨어져 무게가 꾸준히 오르기 시작하면 타이머·곡선 기록 시작
   useEffect(() => {
@@ -181,19 +214,27 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     onStagesChange([...stages, { time: String(dur), amount, label: "", desc: "" }]);
   }, [elapsed, pourStages, onStagesChange]);
 
-  const stop = useCallback(() => {
+  // opts: 자동 종료면 { reason, endedAt } — 버튼이면 클릭 이벤트가 들어오므로 무시
+  const stop = useCallback((opts) => {
     clearTimer();
+    const auto = opts && typeof opts.reason === "string" ? opts : null;
+    setStopReason(auto?.reason || null);
+    // 멈춘 걸 확인하느라 기다린 시간은 빼고, 무게가 마지막으로 늘어난 시점까지를 기록
+    const lag = auto?.endedAt ? Math.round((Date.now() - auto.endedAt) / 1000) : 0;
+    const end = Math.max(1, elapsed - lag);
+    setElapsed(end);
     setPhase("done");
-    onChange(String(elapsed));
+    onChange(String(end));
     if (getScaleState().status === "connected") scaleTimerPause();
     // 무게 기록이 있으면 곡선으로 저장 (빈 칸은 직전 값으로 채움)
     const raw = curveRef.current;
     if (raw.some((w) => w != null) && raw.length > 1) {
-      const weights = fillGaps(raw, elapsed);
+      const weights = fillGaps(raw, end);
       setLiveWeights(weights);
       onCurveChange?.({ device: getScaleState().deviceName || "TIMEMORE", interval: 1, weights });
     }
   }, [clearTimer, elapsed, onChange, onCurveChange]);
+  useEffect(() => { stopRef.current = stop; }, [stop]);
 
   const reset = useCallback(() => {
     clearTimer();
@@ -201,6 +242,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     setElapsed(0);
     baselineRef.current = 0;
     setBaseline(0);
+    setStopReason(null);
     lastLapRef.current = 0;
     firedRef.current = new Set();
     curveRef.current = [];
@@ -410,6 +452,31 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
               {en ? "Turn on auto-start when water starts falling" : "물이 떨어지면 자동 시작 켜기"}
             </button>
           )}
+        </div>
+      )}
+
+      {scaleOn && phase !== "done" && (phase === "running" ? finalTarget : plannedFinal) > 0 && (
+        <div style={{ textAlign: "center", marginBottom: "8px", fontFamily: "'DM Sans',sans-serif" }}>
+          <button type="button" onClick={() => setAutoStop(!autoStop)} aria-pressed={autoStop}
+            style={{
+              display: "inline-flex", alignItems: "center", gap: "6px", padding: "5px 10px", borderRadius: "999px",
+              border: `1px solid ${autoStop ? "#27ae60" : "var(--steam)"}`, background: autoStop ? "#eefaf1" : "var(--foam)",
+              color: autoStop ? "#1e8449" : "var(--muted)", fontSize: "0.68rem", fontWeight: 600, cursor: "pointer",
+            }}>
+            <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: autoStop ? "#27ae60" : "var(--steam)" }} />
+            {autoStop
+              ? (en
+                  ? `Auto-stop on · after ${phase === "running" ? finalTarget : plannedFinal}g, when the weight stops`
+                  : `자동 종료 켬 · ${phase === "running" ? finalTarget : plannedFinal}g 다 붓고 무게가 멈추면`)
+              : (en ? "Auto-stop off" : "자동 종료 꺼짐")}
+          </button>
+        </div>
+      )}
+      {phase === "done" && stopReason === "stall" && (
+        <div style={{ textAlign: "center", marginBottom: "8px", fontFamily: "'DM Sans',sans-serif", fontSize: "0.68rem", color: "var(--muted)" }}>
+          {en
+            ? "All water poured and the weight stopped — stopped automatically"
+            : "마지막 물량까지 붓고 무게가 멈춰 자동으로 종료했어요"}
         </div>
       )}
 
