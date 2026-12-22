@@ -20,7 +20,10 @@
           무게가 마지막으로 늘어난 시점을 끝으로 보고 시간·곡선을 거기까지로 기록
        ③ 드로다운까지 기록 — 저울에 서버만 올리는 방식. 곡선 = 서버로 떨어진 커피 무게
           → 마지막 단계가 시작된 뒤 6초 넘게 안 떨어지면 종료 (①은 쓸 수 없음: 커피는 부은 물보다 적음)
-          → 자동 시작은 서버에 첫 방울이 떨어지는 순간 (느린 방울용 감지값 FIRST_DROPS, 0초 = 첫 방울)
+          → 자동 시작은 서버에 첫 방울이 떨어지는 순간 (느린 방울용 감지값 FIRST_DROPS)
+          → 단계 안내는 붓는 시점 기준: "붓기 시작 → 첫 방울" 시간(dropLag)만큼 앞당겨 0초 = 붓기 시작
+            dropLag는 드로다운 모드에서 시작 버튼을 직접 누른 추출에서 첫 방울까지 잰 값으로 익히고,
+            화면에서 직접 고칠 수도 있음 (기본 8초). 곡선은 그 사이를 0으로 채우고 firstDrop(초) 저장
           → 단계 물량 자동 기록·목표 비교도 끔, 곡선에 setup: "server" 저장
      · 타이머 시작/종료/초기화를 저울 화면 타이머와 맞춰 보냄
    ─ "AR 카메라로 기록": 같은 타이머를 카메라 화면 위에 겹쳐 녹화 (BrewArCamera)
@@ -40,6 +43,15 @@ import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
 const AUTO_KEY = "brewlog.scale.autoStart";
 const readAuto = () => { try { return localStorage.getItem(AUTO_KEY) !== "0"; } catch { return true; } };
 const LEGACY_STOP_KEY = "brewlog.handdrip.autoStop"; // 예전 단일 토글 — 처음 한 번 기본값으로만 사용
+const LAG_KEY = "brewlog.handdrip.firstDropLag";       // 붓기 시작 → 첫 방울 (초)
+const LAG_LEARNED_KEY = "brewlog.handdrip.firstDropLagLearned";
+const DEFAULT_LAG = 8;
+const readLag = () => {
+  try {
+    const v = parseFloat(localStorage.getItem(LAG_KEY));
+    return { s: Number.isFinite(v) && v >= 0 ? v : DEFAULT_LAG, learned: localStorage.getItem(LAG_LEARNED_KEY) === "1" };
+  } catch { return { s: DEFAULT_LAG, learned: false }; }
+};
 const FINAL_RATIO = 0.95; // 마지막 단계 물량의 이만큼 부었으면 "다 부었다"로 봄
 const round1 = (g) => Math.round(g * 10) / 10;
 
@@ -86,6 +98,17 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   const [drawdownPref, setDrawdown]     = usePersistedFlag("brewlog.handdrip.drawdown", false, null);
   const [lockedDrawdown, setLockedDrawdown] = useState(false); // 추출 중엔 시작 때 설정으로 고정
   const [stopReason, setStopReason] = useState(null);        // "target" | "stall" | null(직접 종료)
+  const [dropLag, setDropLagState] = useState(readLag);      // { s: 초, learned: 지난 추출에서 잰 값인지 }
+  const [lagMsg, setLagMsg] = useState("");                  // 방금 익힌 값 안내
+  const firstDropRef = useRef(null);                         // 이번 추출의 첫 방울 시점(초)
+  const setDropLag = (sec, learned) => {
+    const v = Math.max(0, Math.min(60, Math.round(sec)));
+    setDropLagState({ s: v, learned });
+    try {
+      localStorage.setItem(LAG_KEY, String(v));
+      localStorage.setItem(LAG_LEARNED_KEY, learned ? "1" : "0");
+    } catch { /* 저장소 막힘 */ }
+  };
   const stopRef = useRef(null);
   const baselineRef = useRef(0);             // 붓기 시작 때 무게 (곡선·목표는 이 값을 뺀 "부은 물")
   const [baseline, setBaseline] = useState(0); // 화면 표시용 사본
@@ -148,7 +171,12 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     // 감지가 확정되기까지 걸린 시간만큼 앞당겨 시작 (실제로 물이 떨어진 순간 = 0초)
     // 첫 방울은 느려서 확정까지 오래 걸릴 수 있음 → 드로다운 모드는 더 많이 앞당김
     const maxBack = drawdownPref ? 15 : 5;
-    const offset = auto ? Math.max(0, Math.min(maxBack, Math.round((Date.now() - pour.startedAt) / 1000))) : 0;
+    const back = auto ? Math.max(0, Math.min(maxBack, Math.round((Date.now() - pour.startedAt) / 1000))) : 0;
+    // 드로다운 모드 자동 시작: 첫 방울 감지 → 붓기 시작은 그보다 dropLag초 전 → 0초 = 붓기 시작
+    const lag = auto && drawdownPref ? dropLag.s : 0;
+    const offset = back + lag;
+    firstDropRef.current = auto && drawdownPref ? lag : null;
+    setLagMsg("");
     setPhase("running");
     setElapsed(offset);
     setGuided(isGuideMode);
@@ -160,11 +188,36 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     lastLapRef.current = 0;
     firedRef.current = new Set();
     curveRef.current = on ? [0] : [];
+    if (on && lag > 0) curveRef.current[lag] = 0; // 첫 방울 전까지는 서버에 커피 없음
     if (on && offset > 0) curveRef.current[offset] = Math.max(0, round1(sc.grams - baselineRef.current));
     setLiveWeights(on ? fillGaps(curveRef.current, offset) : []);
     if (sc.status === "connected") scaleTimerStart();
     intervalRef.current = setInterval(() => setElapsed(p => p + 1), 1000);
-  }, [clearTimer, isGuideMode, plannedFinal, plannedLastStart, drawdownPref]);
+  }, [clearTimer, isGuideMode, plannedFinal, plannedLastStart, drawdownPref, dropLag.s]);
+
+  // 드로다운 모드 + 시작 버튼으로 시작: 첫 방울이 언제 떨어지는지 재서 dropLag로 익힘
+  useEffect(() => {
+    if (phase !== "running" || !lockedDrawdown || !scaleOn || firstDropRef.current != null) return;
+    const detect = createPourDetector(FIRST_DROPS);
+    let lastAt = 0;
+    let fired = false;
+    return subscribeScale(() => {
+      const sc = getScaleState();
+      if (fired || sc.status !== "connected" || sc.updatedAt === lastAt) return;
+      lastAt = sc.updatedAt;
+      const drop = detect(sc.grams, sc.updatedAt);
+      if (!drop) return;
+      fired = true;
+      const sec = (drop.startedAt - startAtRef.current) / 1000;
+      firstDropRef.current = Math.max(0, Math.round(sec));
+      if (sec >= 1 && sec <= 60) {
+        setDropLag(sec, true);
+        setLagMsg(lang === "en"
+          ? `First drop after ${Math.round(sec)}s — next auto-start will use this`
+          : `첫 방울까지 ${Math.round(sec)}초 — 다음 자동 시작 때 이 값으로 맞춰요`);
+      }
+    });
+  }, [phase, lockedDrawdown, scaleOn, lang]);
 
   // 저울 연결 중이면 1초마다 무게 기록
   useEffect(() => {
@@ -265,7 +318,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
       setLiveWeights(weights);
       onCurveChange?.({
         device: getScaleState().deviceName || "TIMEMORE", interval: 1, weights,
-        ...(lockedDrawdown ? { setup: "server" } : {}),
+        ...(lockedDrawdown ? { setup: "server", ...(firstDropRef.current != null ? { firstDrop: firstDropRef.current } : {}) } : {}),
       });
     }
   }, [clearTimer, elapsed, onChange, onCurveChange, lockedDrawdown]);
@@ -273,6 +326,8 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
 
   const reset = useCallback(() => {
     clearTimer();
+    setLagMsg("");
+    firstDropRef.current = null;
     setPhase("idle");
     setElapsed(0);
     baselineRef.current = 0;
@@ -522,15 +577,30 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
             note={drawdown
               ? (en
                   ? (autoStart
-                      ? "Put only the server on the scale. Time 0 is the first drop; the graph shows coffee in the server."
-                      : "Put only the server on the scale. Tap Start when you begin pouring; the graph shows coffee in the server.")
+                      ? `Put only the server on the scale. At the first drop the timer jumps back ${dropLag.s}s, so stage cues follow your pouring.`
+                      : "Put only the server on the scale. Tap Start when you begin pouring — the time to the first drop is measured for next time.")
                   : (autoStart
-                      ? "저울에 서버만 올려 두세요. 첫 방울이 떨어진 때가 0초이고, 그래프는 서버에 떨어진 커피 양으로 그려져요."
-                      : "저울에 서버만 올려 두세요. 붓기 시작할 때 시작을 누르면, 그래프는 서버에 떨어진 커피 양으로 그려져요."))
+                      ? `저울에 서버만 올려 두세요. 첫 방울이 떨어지면 ${dropLag.s}초 앞당겨 시작해서, 단계 안내가 붓는 시점에 맞춰져요.`
+                      : "저울에 서버만 올려 두세요. 붓기 시작할 때 시작을 누르면, 첫 방울까지 걸린 시간을 재서 다음에 써요."))
               : null}
           />
         );
       })()}
+      {scaleOn && drawdown && phase === "idle" && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", marginBottom: "8px", fontFamily: "'DM Sans',sans-serif", fontSize: "0.68rem", color: "var(--muted)" }}>
+          <label htmlFor="drop-lag">{en ? "Pour → first drop" : "붓기 시작 → 첫 방울"}</label>
+          <input id="drop-lag" type="number" inputMode="numeric" min="0" max="60" value={dropLag.s}
+            onChange={(e) => setDropLag(Number(e.target.value) || 0, false)}
+            style={{ width: "52px", padding: "4px 6px", border: "1px solid var(--steam)", borderRadius: "6px", background: "var(--cream)", color: "var(--espresso)", fontFamily: "'DM Sans',sans-serif", fontSize: "0.78rem", textAlign: "center" }} />
+          <span>{en ? "s" : "초"}</span>
+          <span style={{ fontSize: "0.6rem" }}>
+            {dropLag.learned ? (en ? "(measured last time)" : "(지난 추출에서 잰 값)") : (en ? "(set manually)" : "(직접 입력·기본값)")}
+          </span>
+        </div>
+      )}
+      {lagMsg && (
+        <div style={{ textAlign: "center", marginBottom: "8px", fontFamily: "'DM Sans',sans-serif", fontSize: "0.66rem", color: "#2980b9" }}>{lagMsg}</div>
+      )}
       {phase === "done" && stopReason && (
         <div style={{ textAlign: "center", marginBottom: "8px", fontFamily: "'DM Sans',sans-serif", fontSize: "0.68rem", color: "var(--muted)" }}>
           {{

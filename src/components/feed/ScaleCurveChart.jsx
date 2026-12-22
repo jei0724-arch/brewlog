@@ -9,6 +9,7 @@
    ─ infusion: 에스프레소 인퓨전 길이(초) — 0~그 시점을 주황 띠로, 끝에 "추출" 세로선
      (생략하면 curve.infusion 사용 / 비교 곡선의 compare.infusion은 점선 눈금으로)
    ─ curve.setup === "server": 핸드드립 드로다운 모드 (서버에 떨어진 커피 무게) → 표시만 다르게
+     curve.firstDrop(초): 붓기 시작 → 첫 방울 — 그 앞을 회색 띠로, 끝에 "첫 방울" 표시
    ─ recharts 없이 SVG로 직접 그림 (번들 크기 절약)
    ============================================================ */
 import { useState, useRef } from "react";
@@ -49,6 +50,7 @@ export default function ScaleCurveChart({
   const cmpT = cmpW.length > 1 ? (cmpW.length - 1) * (compare.interval || 1) : 0;
   const inf = Number(infusion ?? curve?.infusion) || 0;
   const cmpInf = Number(compare?.infusion) || 0;
+  const drop = curve?.setup === "server" ? Number(curve?.firstDrop) || 0 : 0;
   const totalT = Math.max(mainT, cmpT, minDuration, inf + 5, 5);
   const maxW = niceMax(Math.max(...(weights.length ? weights : [0]), ...(cmpW.length ? cmpW : [0]), target || 0));
 
@@ -139,6 +141,14 @@ export default function ScaleCurveChart({
               <rect x={x(0)} y={PAD.t} width={Math.max(0, x(inf) - x(0))} height={H - PAD.t - PAD.b} fill="#e67e22" opacity="0.09" />
               <text x={(x(0) + x(inf)) / 2} y={PAD.t + 10} textAnchor="middle" fontSize="8.5" fontFamily={font} fill="#e67e22">
                 {en ? "Infusion" : "인퓨전"}
+              </text>
+            </g>
+          )}
+          {drop > 0 && (
+            <g>
+              <rect x={x(0)} y={PAD.t} width={Math.max(0, x(drop) - x(0))} height={H - PAD.t - PAD.b} fill="var(--steam)" opacity="0.35" />
+              <text x={x(drop) + 3} y={PAD.t + 10} fontSize="8.5" fontFamily={font} fill="var(--muted)">
+                {en ? "first drop" : "첫 방울"} {fmtT(drop)}
               </text>
             </g>
           )}
