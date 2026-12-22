@@ -11,18 +11,24 @@
      · 인퓨전 시작 = 저울 영점 + 저울 타이머 시작
      · 진행 중 실시간 추출량(g)·비율(1:x)·목표 추출량 도달 알림
      · 종료 시 onYieldChange(추출량) — 남은 방울을 위해 3초 뒤 한 번 더 갱신
+     · 자동 종료(기본 켬, 끌 수 있음): 추출 중 ① 목표 추출량에 도달하거나 ② 무게가 4초 넘게
+       멈추면(utils/scale/pourDetect의 createStallDetector) 종료. ②는 무게가 마지막으로 늘어난
+       시점을 추출 끝으로 보고 시간·곡선을 거기까지로 기록
      · 곡선에 인퓨전 길이도 저장 { ..., infusion } → 그래프에 인퓨전 구간·추출 시작선 표시
    ─ "AR 카메라로 기록": 같은 타이머를 카메라 화면 위에 겹쳐 녹화 (BrewArCamera)
    ============================================================ */
 import { useState, useEffect, useRef, useCallback } from "react";
+import { createStallDetector } from "../../utils/scale/pourDetect";
 import {
-  useScale, getScaleState, tareScale, scaleTimerStart, scaleTimerPause, scaleTimerReset,
+  useScale, getScaleState, subscribeScale, tareScale, scaleTimerStart, scaleTimerPause, scaleTimerReset,
 } from "../../hooks/useScale";
 import ScalePanel from "./ScalePanel";
 import ScaleCurveChart from "../feed/ScaleCurveChart";
 import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
 
 const SETTLE_MS = 3000; // 종료 후 마지막 방울까지 기다리는 시간
+const AUTO_STOP_KEY = "brewlog.espresso.autoStop";
+const readAutoStop = () => { try { return localStorage.getItem(AUTO_STOP_KEY) !== "0"; } catch { return true; } };
 
 function beep() {
   try {
@@ -86,6 +92,12 @@ export default function Timer({
   const [settling, setSettling] = useState(false);
   const settleRef  = useRef(null);
   const targetHitRef = useRef(false);
+  const [autoStop, setAutoStopState] = useState(readAutoStop);
+  const [stopReason, setStopReason] = useState(null); // "target" | "stall" | null(직접 종료)
+  const setAutoStop = (v) => {
+    setAutoStopState(v);
+    try { localStorage.setItem(AUTO_STOP_KEY, v ? "1" : "0"); } catch { /* 저장소 막힘 */ }
+  };
   const [target, setTarget] = useState(0); // 인퓨전 시작 시점의 목표 추출량
   const [plan, setPlan] = useState({ infusion: 0, total: 0 }); // 시작 시점의 예정 인퓨전·총 시간
   const planInf = parseInt(infusionValue) || 0;
@@ -110,9 +122,14 @@ export default function Timer({
     sample();
     sampleRef.current = setInterval(sample, CURVE_STEP * 1000);
   };
-  const finishCurve = (infusion) => {
+  // endAt: 무게가 멈춘 시각(ms) — 주어지면 곡선을 그 시점까지만 저장
+  const finishCurve = (infusion, endAt) => {
     stopSampling();
-    const raw = curveRef.current;
+    let raw = curveRef.current;
+    if (endAt) {
+      const endIdx = Math.round((endAt - t0Ref.current) / (CURVE_STEP * 1000));
+      if (endIdx > 0 && endIdx < raw.length - 1) raw = raw.slice(0, endIdx + 1);
+    }
     if (raw.length > 1) {
       const weights = fillGaps(raw, raw.length - 1);
       setLiveWeights(weights);
@@ -123,14 +140,32 @@ export default function Timer({
 
   const running = phase === "infusing" || phase === "extracting";
 
-  // 목표 추출량 도달 시 1회 알림 (저울 알림 콜백이 아니라 렌더 값 비교라 setState 없음)
+  const stopRef = useRef(null);
+  // 목표 추출량 도달 알림 + 자동 종료 (저울 무게 알림을 직접 구독)
   useEffect(() => {
-    if (!running || !scaleOn || !target || targetHitRef.current) return;
-    if (scale.grams != null && scale.grams >= target) {
-      targetHitRef.current = true;
-      beep();
-    }
-  }, [running, scaleOn, target, scale.grams]);
+    if (!running || !scaleOn) return;
+    const startG = getScaleState().grams ?? 0;
+    // 추출 단계에서만, 시작 후 충분히 나온 뒤에만 "멈춤" 판단 (펌프 압력 올라가는 동안 오판 방지)
+    const stall = phase === "extracting"
+      ? createStallDetector({ minGrams: startG + Math.max(3, target * 0.2) })
+      : null;
+    let lastAt = 0;
+    let done = false;
+    return subscribeScale(() => {
+      const sc = getScaleState();
+      if (done || sc.status !== "connected" || sc.grams == null || sc.updatedAt === lastAt) return;
+      lastAt = sc.updatedAt;
+      if (target > 0 && sc.grams >= target && !targetHitRef.current) {
+        targetHitRef.current = true;
+        beep();
+        if (autoStop) { done = true; stopRef.current?.({ reason: "target" }); return; }
+      }
+      if (autoStop && stall) {
+        const r = stall(sc.grams, sc.updatedAt);
+        if (r) { done = true; beep(); stopRef.current?.({ reason: "stall", endedAt: r.endedAt }); }
+      }
+    });
+  }, [running, scaleOn, phase, target, autoStop]);
 
   // ── 타이머 헬퍼 ───────────────────────────────────────────────
   const autoExtractRef = useRef(null); // 예정 인퓨전 시간에 추출로 넘기는 타이머
@@ -163,6 +198,7 @@ export default function Timer({
     clearTimeout(settleRef.current);
     setSettling(false);
     setYieldG(null);
+    setStopReason(null);
     targetHitRef.current = false;
     setTarget(parseFloat(targetYield) || 0);
     setLiveWeights([]);
@@ -185,9 +221,14 @@ export default function Timer({
   useEffect(() => { startExtractionRef.current = startExtraction; }, [startExtraction]);
 
   // ── 종료 ──────────────────────────────────────────────────────
-  const stop = useCallback(() => {
+  // opts: 자동 종료면 { reason, endedAt } — 버튼이면 클릭 이벤트가 들어오므로 무시
+  const stop = useCallback((opts) => {
     clearTimer();
-    const ext = elapsed;
+    const auto = opts && typeof opts.reason === "string" ? opts : null;
+    setStopReason(auto?.reason || null);
+    // 무게가 멈춰서 끝낸 경우: 멈춘 걸 확인하느라 기다린 시간은 추출 시간에서 뺌
+    const lag = auto?.endedAt ? Math.round((Date.now() - auto.endedAt) / 1000) : 0;
+    const ext = Math.max(0, elapsed - lag);
     setExtractionSecs(ext);
     setPhase("done");
     setElapsed(0);
@@ -211,12 +252,13 @@ export default function Timer({
           onYieldChange?.(String(fin));
         }
         setSettling(false);
-        finishCurve(infusionSecs);
+        finishCurve(infusionSecs, auto?.endedAt);
       }, SETTLE_MS);
     } else {
       stopSampling();
     }
   }, [clearTimer, elapsed, infusionSecs, onChange, onInfusionChange, onYieldChange]); // eslint-disable-line react-hooks/exhaustive-deps -- finishCurve는 ref·setState만 사용
+  useEffect(() => { stopRef.current = stop; }, [stop]);
 
   // ── 리셋 ──────────────────────────────────────────────────────
   const reset = useCallback(() => {
@@ -228,6 +270,7 @@ export default function Timer({
     clearTimeout(settleRef.current);
     setSettling(false);
     setYieldG(null);
+    setStopReason(null);
     stopSampling();
     curveRef.current = [];
     setLiveWeights([]);
@@ -491,11 +534,38 @@ export default function Timer({
                   {settling
                     ? (lang === "en" ? "Waiting for the last drops…" : "마지막 방울 기다리는 중…")
                     : (lang === "en" ? "Saved to Yield" : "추출량에 기록했어요")}
+                  {stopReason && (
+                    <div style={{ color: "var(--muted)", marginTop: "1px" }}>
+                      {stopReason === "target"
+                        ? (lang === "en" ? "Stopped automatically at the target yield" : "목표 추출량에 도달해 자동으로 종료했어요")
+                        : (lang === "en" ? "Stopped automatically when the weight stopped changing" : "무게가 멈춰 추출이 끝난 것으로 보고 종료했어요")}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           );
         })()}
+
+        {/* 자동 종료 켜기/끄기 */}
+        {scaleOn && phase !== "done" && (
+          <div style={{ textAlign: "center", marginBottom: "8px", fontFamily: "'DM Sans', sans-serif" }}>
+            <button type="button" onClick={() => setAutoStop(!autoStop)}
+              aria-pressed={autoStop}
+              style={{
+                display: "inline-flex", alignItems: "center", gap: "6px", padding: "5px 10px", borderRadius: "999px",
+                border: `1px solid ${autoStop ? "#27ae60" : "var(--steam)"}`, background: autoStop ? "#eefaf1" : "var(--foam)",
+                color: autoStop ? "#1e8449" : "var(--muted)", fontSize: "0.68rem", fontWeight: 600, cursor: "pointer",
+              }}>
+              <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: autoStop ? "#27ae60" : "var(--steam)" }} />
+              {autoStop
+                ? (lang === "en"
+                    ? `Auto-stop on${(running ? target : parseFloat(targetYield)) > 0 ? " · at target or" : " ·"} when the weight stops`
+                    : `자동 종료 켬 · ${(running ? target : parseFloat(targetYield)) > 0 ? "목표 도달 또는 " : ""}무게가 멈추면`)
+                : (lang === "en" ? "Auto-stop off" : "자동 종료 꺼짐")}
+            </button>
+          </div>
+        )}
 
         {/* 컨트롤 버튼 */}
         <div className="timer-btns">

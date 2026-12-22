@@ -62,3 +62,32 @@ export function createPourDetector() {
     return result;
   };
 }
+
+/* ── 추출 끝 감지 ─────────────────────────────────────────────
+   무게가 STALL_MS 동안 STALL_RANGE 안에서만 움직이면 "더 이상 안 떨어짐"으로 봄
+   ─ push(grams, tMs) → 멈춤이 확정되면 { endedAt, grams } 반환 (endedAt = 마지막으로 무게가
+     늘어난 시각 ≒ 실제로 추출이 끝난 순간), 그 외 null
+   ─ minGrams: 이만큼 나오기 전엔 판단하지 않음 (첫 방울 전 대기·인퓨전 정체 무시)
+   ────────────────────────────────────────────────────────────── */
+const STALL_MS = 4000;
+const STALL_RANGE = 0.3;
+
+export function createStallDetector({ minGrams = 3 } = {}) {
+  let samples = [];
+  return function push(g, t) {
+    if (g == null || !Number.isFinite(g)) return null;
+    const prev = samples[samples.length - 1];
+    if (prev && t <= prev.t) return null;
+    samples.push({ g, t });
+    samples = samples.filter((s) => t - s.t <= STALL_MS + 1500);
+    if (g < minGrams) return null;
+    const win = samples.filter((s) => t - s.t <= STALL_MS);
+    if (!win.length || t - win[0].t < STALL_MS * 0.9) return null;
+    const gs = win.map((s) => s.g);
+    if (Math.max(...gs) - Math.min(...gs) > STALL_RANGE) return null;
+    // 지금 무게에 처음 가까워진 시각 = 추출이 끝난 순간
+    const reached = samples.find((s) => Math.abs(s.g - g) <= 0.15) || win[0];
+    samples = [];
+    return { endedAt: reached.t, grams: g };
+  };
+}
