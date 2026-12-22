@@ -134,7 +134,7 @@ export default function Timer({
       const weights = fillGaps(raw, raw.length - 1);
       setLiveWeights(weights);
       onCurveChange?.({
-        device: getScaleState().deviceName || "TIMEMORE", interval: CURVE_STEP, weights, infusion,
+        device: getScaleState().deviceName || getScaleState().brand || "scale", interval: CURVE_STEP, weights, infusion,
         ...(firstDropRef.current != null ? { firstDrop: firstDropRef.current } : {}),
       });
     }

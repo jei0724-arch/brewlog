@@ -36,6 +36,7 @@ import { parseRecipeFromText } from "../../utils/aiImport";
 import { CoffeeBeanIcon, BrandInput, TagInput, FlavorRadar } from "../ui";
 import Timer from "../recipes/Timer";
 import HandDripTimer from "../recipes/HandDripTimer";
+import PourScaler from "../recipes/PourScaler";
 
 // ── OpenWeatherMap API ───────────────────────────────────────────
 const OWM_KEY    = import.meta.env.VITE_OWM_KEY;
@@ -1952,6 +1953,8 @@ export default function RecipeModal({
                 );
               })()}
 
+              <PourScaler gram={form.gram} stages={form.pourStages || []} lang={lang}
+                onApply={({ gram, stages }) => setForm((f) => ({ ...f, gram, pourStages: stages }))} />
               <button type="button"
                 onClick={() => setPourStages([...(form.pourStages || []), { time:"", amount:"", label:"", desc:"" }])}
                 style={{ width:"100%", padding:"10px", border:"1px dashed var(--latte)", borderRadius:"8px", background:"none", cursor:"pointer", fontFamily:"'DM Sans',sans-serif", fontSize:"0.82rem", color:"var(--latte)", fontWeight:500, display:"flex", alignItems:"center", justifyContent:"center", gap:"6px" }}>

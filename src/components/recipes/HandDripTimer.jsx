@@ -28,6 +28,14 @@
        추출 중 "첫 방울" 버튼으로 기록 (타이머 기준 초, 소수 1자리) → 곡선 firstDrop
           → 단계 물량 자동 기록·목표 비교도 끔, 곡선에 setup: "server" 저장
      · 타이머 시작/종료/초기화를 저울 화면 타이머와 맞춰 보냄
+   ─ 안내 옵션 (gota.cafe 참고, utils/brewVoice):
+     · 음성 안내(brewlog.handdrip.voice): 단계가 바뀔 때 "2단계, 150그램까지" / 목표 직전 "10그램 남았어요"
+       / 목표 도달 / 추출 끝을 말해 줌 (브라우저 기본 음성 — 무료)
+     · 목표 직전 알림: 저울 연결 + 가이드 모드에서 단계 목표까지 남은 양이 그 단계 물량의 15%
+       (3~10g) 이하가 되면 짧은 비프 1번, 도달하면 2번 — 단계마다 한 번씩
+     · 남은 양 표시: "목표 150g · 현재 130g · 20g 남음"
+     · 3·2·1 카운트다운(brewlog.handdrip.countdown): 시작 버튼을 누르면 3초 세고 시작
+       (세는 동안엔 자동 시작 감지를 쉼)
    ─ "AR 카메라로 기록": 같은 타이머를 카메라 화면 위에 겹쳐 녹화 (BrewArCamera)
    ============================================================ */
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
@@ -41,6 +49,7 @@ import { usePersistedFlag } from "../../hooks/usePersistedFlag";
 import ScaleCurveChart from "../feed/ScaleCurveChart";
 import { createPourDetector, createStallDetector, FIRST_DROPS } from "../../utils/scale/pourDetect";
 import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
+import { speak, tone, canSpeak } from "../../utils/brewVoice";
 
 const AUTO_KEY = "brewlog.scale.autoStart";
 const readAuto = () => { try { return localStorage.getItem(AUTO_KEY) !== "0"; } catch { return true; } };
@@ -63,20 +72,8 @@ function fmt(s) {
   return `${m}:${String(sec).padStart(2, "0")}`;
 }
 
-function beep() {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain); gain.connect(ctx.destination);
-    osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0.15, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
-    osc.start(); osc.stop(ctx.currentTime + 0.4);
-  } catch {}
-}
 function alertStage() {
-  beep();
+  tone(880, 0.4);
   if (navigator.vibrate) navigator.vibrate([200, 80, 200]);
 }
 
@@ -98,6 +95,11 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   const [stopAtTarget, setStopAtTarget] = usePersistedFlag("brewlog.handdrip.stopTarget", false, null);
   const [stopOnStall, setStopOnStall]   = usePersistedFlag("brewlog.handdrip.stopStall", true, LEGACY_STOP_KEY);
   const [drawdownPref, setDrawdown]     = usePersistedFlag("brewlog.handdrip.drawdown", false, null);
+  const [voiceOn, setVoiceOn]           = usePersistedFlag("brewlog.handdrip.voice", false, null);
+  const [countdownOn, setCountdownOn]   = usePersistedFlag("brewlog.handdrip.countdown", false, null);
+  const [count, setCount] = useState(null); // 3·2·1 카운트다운 중인 숫자
+  const countRef = useRef(null);
+  const alertRef = useRef({ idx: -1 });     // 단계별 목표 직전·도달 알림 상태
   const [lockedDrawdown, setLockedDrawdown] = useState(false); // 추출 중엔 시작 때 설정으로 고정
   const [stopReason, setStopReason] = useState(null);        // "target" | "stall" | null(직접 종료)
   const [dropLag, setDropLagState] = useState(readLag);      // { s: 초, learned: 지난 추출에서 잰 값인지 }
@@ -122,7 +124,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   const scale = useScale();
   const scaleOn = scale.status === "connected";
   const drawdown = phase === "idle" ? drawdownPref : lockedDrawdown; // 서버만 올려 드로다운까지 기록
-  const armed = autoStart && scaleOn && phase === "idle"; // 붓기(드로다운 모드는 첫 방울) 감지 대기 중
+  const armed = autoStart && scaleOn && phase === "idle" && count == null; // 붓기(드로다운 모드는 첫 방울) 감지 대기 중
   const netGrams = scaleOn && scale.grams != null ? scale.grams - (phase === "running" ? baseline : 0) : null;
   const setAutoStart = (v) => {
     setAutoStartState(v);
@@ -284,14 +286,19 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   useEffect(() => {
     if (phase !== "running" || !isGuideMode) return;
     plan.forEach((s, i) => {
-      if (i === 0) return;
       if (s.dur <= 0) return;
       if (elapsed >= s.start && !firedRef.current.has(i)) {
         firedRef.current.add(i);
-        alertStage();
+        if (i > 0) alertStage();
+        if (voiceOn) {
+          const en = lang === "en";
+          const name = s.label || (en ? `Stage ${i + 1}` : `${i + 1}단계`);
+          const amt = parseInt(s.amount) || 0;
+          speak(amt > 0 ? (en ? `${name}. Pour to ${amt} grams` : `${name}. ${amt}그램까지`) : name, lang);
+        }
       }
     });
-  }, [elapsed, phase, isGuideMode, plan]);
+  }, [elapsed, phase, isGuideMode, plan, voiceOn, lang]);
 
   // 구간 기록 — 직전 기록 이후 흐른 시간을 이번 구간의 duration으로 저장
   // 일반 모드: 서버에 첫 방울이 떨어지는 걸 보고 누름
@@ -333,7 +340,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
       const weights = fillGaps(raw, end);
       setLiveWeights(weights);
       onCurveChange?.({
-        device: getScaleState().deviceName || "TIMEMORE", interval: 1, weights,
+        device: getScaleState().deviceName || getScaleState().brand || "scale", interval: 1, weights,
         ...(lockedDrawdown ? { setup: "server" } : {}),
         ...(firstDropRef.current != null ? { firstDrop: firstDropRef.current } : {}),
       });
@@ -364,6 +371,49 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   const nextStage = isGuideMode ? plan[currentStageIdx + 1] : null;
 
   const currentTarget = isGuideMode && currentStageIdx >= 0 ? parseInt(plan[currentStageIdx].amount) || 0 : 0;
+  // 이번 단계에서 새로 부을 양 (직전 단계 목표와의 차이) → 목표 직전 알림 기준
+  const prevTarget = currentStageIdx > 0 ? Math.max(0, ...plan.slice(0, currentStageIdx).map((st) => parseInt(st.amount) || 0)) : 0;
+  const nearGap = Math.max(3, Math.min(10, Math.round((currentTarget - prevTarget) * 0.15)));
+  const remaining = netGrams != null && currentTarget > 0 ? Math.round(currentTarget - netGrams) : null;
+
+  // 목표 직전·도달 알림 (단계마다 한 번씩) — 단계 시작 때 이미 넘겨 있으면 울리지 않음
+  useEffect(() => {
+    if (phase !== "running" || !guided || drawdown || remaining == null) { alertRef.current = { idx: -1 }; return; }
+    let a = alertRef.current;
+    if (a.idx !== currentStageIdx) a = alertRef.current = { idx: currentStageIdx, below: false, near: false, reached: false };
+    if (remaining > nearGap) { a.below = true; return; }
+    if (!a.below) return;
+    if (remaining > 0 && !a.near) {
+      a.near = true;
+      tone(1175, 0.15);
+      if (voiceOn) speak(lang === "en" ? `${remaining} grams left` : `${remaining}그램 남았어요`, lang);
+    } else if (remaining <= 0 && !a.reached) {
+      a.near = a.reached = true;
+      tone(1320, 0.12); setTimeout(() => tone(1320, 0.12), 180);
+      if (voiceOn) speak(lang === "en" ? "Target reached" : "목표 도달", lang);
+    }
+  }, [phase, guided, drawdown, remaining, currentStageIdx, nearGap, voiceOn, lang]);
+
+  // 추출이 끝나면 음성으로 알림
+  useEffect(() => {
+    if (phase === "done" && voiceOn) speak(lang === "en" ? "Brew finished" : "추출 끝", lang);
+  }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps -- 끝난 순간에만
+
+  // 3·2·1 카운트다운 후 시작 (시작 버튼)
+  useEffect(() => () => clearTimeout(countRef.current), []);
+  const startManual = useCallback(() => {
+    if (!countdownOn) { start(); return; }
+    if (count != null) return;
+    let n = 3;
+    const tick = () => {
+      if (n === 0) { setCount(null); tone(1320, 0.5); start(); return; }
+      setCount(n);
+      tone(660, 0.15);
+      n -= 1;
+      countRef.current = setTimeout(tick, 1000);
+    };
+    tick();
+  }, [countdownOn, count, start]);
 
   // ── AR 카메라에 넘길 표시값 / 버튼 ────────────────────────────
   const en = lang === "en";
@@ -400,7 +450,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
       { label: en ? "Stop" : "종료", onClick: stop },
     ];
     if (phase === "done") return [{ label: en ? "Reset" : "초기화", onClick: reset }];
-    return [{ label: en ? "Start" : "시작", onClick: () => start(), color: "#1e8449" }];
+    return [{ label: en ? "Start" : "시작", onClick: startManual, color: "#1e8449" }];
   };
 
   return (
@@ -441,8 +491,8 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
 
       <div style={{ textAlign: "center", marginBottom: "8px" }}>
         {phase === "idle" && (
-          <div style={{ fontSize: "2rem", fontFamily: "'DM Sans', sans-serif", fontWeight: 700, color: "var(--steam)" }}>
-            00
+          <div aria-live="assertive" style={{ fontSize: count != null ? "3rem" : "2rem", fontFamily: "'DM Sans', sans-serif", fontWeight: 700, color: count != null ? "var(--latte)" : "var(--steam)" }}>
+            {count != null ? count : "00"}
           </div>
         )}
         {phase !== "idle" && (
@@ -462,7 +512,9 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
             {netGrams != null && currentTarget > 0 && !drawdown && (
               <div style={{ fontSize: "0.72rem", fontWeight: 600, color: netGrams >= currentTarget ? "#27ae60" : "#2980b9", fontFamily: "'DM Sans',sans-serif", marginTop: "2px" }}>
                 {lang === "en" ? "Target" : "목표"} {currentTarget}g · {lang === "en" ? "now" : "현재"} {Math.round(netGrams)}g
-                {netGrams >= currentTarget && (lang === "en" ? " ✓" : " ✓ 도달")}
+                {remaining > 0
+                  ? <b style={{ color: remaining <= nearGap ? "#d35400" : undefined }}> · {remaining}g {lang === "en" ? "to go" : "남음"}</b>
+                  : (lang === "en" ? " ✓" : " ✓ 도달")}
               </div>
             )}
             {nextStage && (
@@ -644,6 +696,21 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
           </span>
         </div>
       )}
+      {phase !== "done" && (
+        <AutoStopOptions
+          title={en ? "GUIDANCE" : "안내"}
+          options={[
+            {
+              key: "voice", on: voiceOn, onToggle: setVoiceOn, disabled: !canSpeak,
+              label: canSpeak ? (en ? "Voice guide" : "음성 안내") : (en ? "Voice guide (not supported)" : "음성 안내 (이 브라우저 미지원)"),
+            },
+            {
+              key: "countdown", on: countdownOn, onToggle: setCountdownOn, disabled: phase === "running",
+              label: en ? "3·2·1 countdown" : "3·2·1 카운트다운",
+            },
+          ]}
+        />
+      )}
       {lagMsg && (
         <div style={{ textAlign: "center", marginBottom: "8px", fontFamily: "'DM Sans',sans-serif", fontSize: "0.66rem", color: "#2980b9" }}>{lagMsg}</div>
       )}
@@ -659,7 +726,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
 
       <div className="timer-btns">
         {phase === "idle" && (
-          <button type="button" className="timer-start" onClick={() => start()} style={{ background: "#27ae60" }}>
+          <button type="button" className="timer-start" onClick={startManual} disabled={count != null} style={{ background: "#27ae60" }}>
             {isGuideMode ? (lang === "en" ? "Start Guided Brew" : "가이드 시작") : (lang === "en" ? "Start" : "시작")}
           </button>
         )}

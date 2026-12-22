@@ -1,19 +1,15 @@
 /* ============================================================
    BREWLOG NOTE — src/utils/scale/nativeBle.js
-   Capacitor 앱(아이폰 등)에서 쓰는 네이티브 블루투스 통로
+   Capacitor 앱(아이폰 등)에서 쓰는 네이티브 블루투스 통로 — 브랜드와 무관한 얇은 층
    ─ 웹은 Web Bluetooth(navigator.bluetooth), 앱은 @capacitor-community/bluetooth-le
-     → hooks/useScale이 isNativeApp이면 이 파일의 함수로 연결·전송
+     → hooks/useScale이 isNativeApp이면 이 파일 함수로 연결·구독·전송 (프로토콜은 drivers.js)
    ─ 플러그인은 앱 안에서만 동적 import (웹 번들 크기에 영향 없음)
-   ─ 저울 찾기: 4초 동안 주변을 훑어 타임모어 이름(또는 0xFFF0 서비스)인 기기 중
+   ─ 저울 찾기: 4초 동안 주변을 훑어 지원 브랜드 이름(또는 지원 서비스)인 기기 중
      신호가 가장 센 것을 바로 고름 → 못 찾으면 기기 목록에서 직접 고르기
    ─ 자동 연결: 지난번 deviceId를 getDevices([id])로 다시 불러 연결 (iOS는 앱마다 id 고정)
    ============================================================ */
-import { isTimemoreName } from "./timemore";
+import { ALL_SERVICES, isKnownScaleName } from "./drivers";
 
-const uuid16 = (n) => `0000${n.toString(16).padStart(4, "0")}-0000-1000-8000-00805f9b34fb`;
-const SVC = uuid16(0xfff0);
-const NOTIFY = uuid16(0xfff1);
-const WRITE = uuid16(0xfff2);
 const SCAN_MS = 4000;
 
 export const isNativeApp =
@@ -37,8 +33,8 @@ function scanForScale(c) {
     let best = null;
     c.requestLEScan({ allowDuplicates: false }, (r) => {
       const name = r.device?.name || r.localName || "";
-      const hasSvc = (r.uuids || []).some((u) => u.toLowerCase() === SVC);
-      if (!isTimemoreName(name) && !hasSvc) return;
+      const hasSvc = (r.uuids || []).some((u) => ALL_SERVICES.includes(u.toLowerCase()));
+      if (!isKnownScaleName(name) && !hasSvc) return;
       if (!best || (r.rssi ?? -999) > best.rssi) best = { ...r.device, name: name || r.device?.name, rssi: r.rssi ?? -999 };
     })
       .then(() => setTimeout(() => { c.stopLEScan().catch(() => {}).finally(() => resolve(best)); }, SCAN_MS))
@@ -53,7 +49,7 @@ export async function nativeFindScale({ showAll = false } = {}) {
     const found = await scanForScale(c);
     if (found) return found;
   }
-  return c.requestDevice({ optionalServices: [SVC] });
+  return c.requestDevice({ optionalServices: ALL_SERVICES });
 }
 
 export async function nativeKnownScale(deviceId) {
@@ -67,17 +63,29 @@ export async function nativeKnownScale(deviceId) {
   }
 }
 
-export async function nativeAttach(deviceId, onData, onDisconnect) {
+// 연결 후 저울이 가진 서비스·특성 목록 반환 → useScale이 드라이버 profile을 고름
+export async function nativeConnect(deviceId, onDisconnect) {
   const c = await client();
   await c.connect(deviceId, () => { if (current === deviceId) current = null; onDisconnect(); }, { timeout: 12000 });
   current = deviceId;
-  await c.startNotifications(deviceId, SVC, NOTIFY, onData);
+  const services = await c.getServices(deviceId);
+  return services.map((s) => ({
+    uuid: s.uuid.toLowerCase(),
+    characteristics: (s.characteristics || []).map((ch) => ({ uuid: ch.uuid.toLowerCase(), properties: ch.properties || {} })),
+  }));
 }
 
-export async function nativeSend(frame) {
+export async function nativeSubscribe(service, characteristic, onData) {
+  const c = await client();
+  await c.startNotifications(current, service, characteristic, onData);
+}
+
+export async function nativeSend(service, characteristic, frame, withoutResponse) {
   if (!current || !ble) return false;
+  const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
   try {
-    await ble.writeWithoutResponse(current, SVC, WRITE, new DataView(frame.buffer, frame.byteOffset, frame.byteLength));
+    if (withoutResponse) await ble.writeWithoutResponse(current, service, characteristic, dv);
+    else await ble.write(current, service, characteristic, dv);
     return true;
   } catch {
     return false;

@@ -6,8 +6,10 @@
    ─ Web Bluetooth 미지원 브라우저(iOS 등)에서는 안내 문구만 표시
    ─ 화면에 뜨면 enableAutoConnect() → 전에 연결했던 저울을 버튼 없이 자동 연결
    ─ offset: 추출 중이면 붓기 시작 때의 무게를 빼서 "부은 물의 양"으로 표시
+   ─ 지원 저울 목록(SupportedScales): utils/scale/drivers.js의 DRIVERS로 그림 (베타 표시 포함)
    ============================================================ */
 import { useEffect, useState } from "react";
+import { DRIVERS } from "../../utils/scale/drivers";
 import {
   useScale, isScaleSupported, canAutoConnect, connectScale, disconnectScale, tareScale, enableAutoConnect,
 } from "../../hooks/useScale";
@@ -41,6 +43,34 @@ function AutoConnectHelp({ en }) {
           </div>
           <div>{en ? "2. Set \"Use the new permissions backend for Web Bluetooth\" to Enabled, then Relaunch" : "2. 'Use the new permissions backend for Web Bluetooth'를 Enabled로 바꾸고 Relaunch(다시 시작)"}</div>
           <div>{en ? "3. Come back and tap Connect once more — after that it connects by itself" : "3. 돌아와서 저울 연결을 한 번 더 누르면, 다음부터는 앱을 열 때 자동으로 연결돼요"}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 지원하는 저울 목록 — 실기 확인 전 브랜드는 "베타"
+function SupportedScales({ en }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ fontFamily: font, fontSize: "0.62rem", color: "var(--muted)", marginTop: "4px" }}>
+      <button type="button" onClick={() => setOpen(!open)}
+        style={{ background: "none", border: "none", padding: 0, color: "var(--muted)", fontFamily: font, fontSize: "0.62rem", textDecoration: "underline", cursor: "pointer" }}>
+        {en ? "Supported scales" : "지원하는 저울 보기"}
+      </button>
+      {open && (
+        <div style={{ textAlign: "left", marginTop: "6px", padding: "8px 10px", background: "var(--foam)", border: "1px solid var(--divider)", borderRadius: "8px", lineHeight: 1.7, color: "var(--espresso)" }}>
+          {DRIVERS.map((d) => (
+            <div key={d.id}>
+              <b>{d.label}</b> {d.models}
+              {d.beta && <span style={{ marginLeft: "5px", padding: "0 5px", borderRadius: "999px", background: "#FDF6EF", color: "var(--latte)", fontSize: "0.56rem" }}>{en ? "beta" : "베타"}</span>}
+            </div>
+          ))}
+          <div style={{ color: "var(--muted)", marginTop: "4px" }}>
+            {en
+              ? "Beta: built from the published protocol, not yet tested on that scale. Close the scale's own app before connecting."
+              : "베타: 공개된 통신 규격대로 만들었지만 그 저울로 직접 확인하진 못했어요. 연결 전에 저울 전용 앱은 닫아 주세요."}
+          </div>
         </div>
       )}
     </div>
@@ -83,7 +113,7 @@ export default function ScalePanel({ lang, offset = null }) {
             ? (en ? `Connecting to ${s.deviceName || "your scale"} automatically…` : `${s.deviceName || "저울"} 자동 연결 중… (저울을 켜 두세요)`)
             : connecting
             ? (en ? "Connecting…" : "연결 중…")
-            : (en ? "Connect Bluetooth scale (TIMEMORE)" : "블루투스 저울 연결 (타임모어)")}
+            : (en ? "Connect Bluetooth scale" : "블루투스 저울 연결")}
         </button>
         {connecting && s.auto && (
           <div style={{ fontFamily: font, fontSize: "0.62rem", color: "var(--muted)", marginTop: "3px" }}>
@@ -100,6 +130,7 @@ export default function ScalePanel({ lang, offset = null }) {
         {s.error && (
           <div style={{ fontFamily: font, fontSize: "0.7rem", color: "#c0392b", marginTop: "4px" }}>{s.error}</div>
         )}
+        {!connecting && <SupportedScales en={en} />}
       </div>
     );
   }
@@ -110,7 +141,7 @@ export default function ScalePanel({ lang, offset = null }) {
     <div style={{ marginBottom: "10px", padding: "10px 12px", background: "var(--cream)", border: "1px solid var(--divider)", borderRadius: "10px" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px" }}>
         <span style={{ fontFamily: font, fontSize: "0.64rem", color: "#27ae60", fontWeight: 700 }}>
-          ● {s.deviceName}{s.battery != null ? ` · ${en ? "battery" : "배터리"} ${s.battery}%` : ""}
+          ● {s.deviceName}{s.beta ? (en ? " (beta)" : " (베타)") : ""}{s.battery != null ? ` · ${en ? "battery" : "배터리"} ${s.battery}%` : ""}
         </span>
         <button type="button" onClick={disconnectScale}
           style={{ background: "none", border: "none", color: "var(--muted)", fontFamily: font, fontSize: "0.64rem", cursor: "pointer" }}>
