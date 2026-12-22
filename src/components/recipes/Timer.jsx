@@ -17,6 +17,12 @@
      · 첫 방울: 시작(영점) 뒤 0.3g을 넘고 1g까지 이어지면 확정 → 0.3g을 처음 넘은 시점(타이머 기준 초)
        진동으로 잠깐 튄 값은 0.2g 아래로 돌아오면 버림. 곡선에 firstDrop 저장, 그래프에 세로선
      · 곡선에 인퓨전 길이도 저장 { ..., infusion } → 그래프에 인퓨전 구간·추출 시작선 표시
+   ─ 안내 옵션 (핸드드립과 같은 방식, utils/brewVoice):
+     · 음성 안내(brewlog.espresso.voice): 인퓨전 시작 / 추출 시작 / 첫 방울 / 목표 직전 "5그램 남았어요"
+       / 목표 도달 / 예정 시간 / 추출 끝(추출량)을 말해 줌
+     · 목표 직전 알림: 저울 연결 시 목표 추출량까지 15%(2~6g) 남으면 짧은 비프 1번
+     · 3·2·1 카운트다운(brewlog.espresso.countdown): 시작 버튼을 누르면 3초 세고 시작
+       (머신 버튼을 누를 준비 시간 — 0이 되는 순간 영점·타이머 시작)
    ─ "AR 카메라로 기록": 같은 타이머를 카메라 화면 위에 겹쳐 녹화 (BrewArCamera)
    ============================================================ */
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -29,21 +35,13 @@ import AutoStopOptions from "./AutoStopOptions";
 import { usePersistedFlag } from "../../hooks/usePersistedFlag";
 import ScaleCurveChart from "../feed/ScaleCurveChart";
 import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
+import { speak, tone, canSpeak } from "../../utils/brewVoice";
 
 const SETTLE_MS = 3000; // 종료 후 마지막 방울까지 기다리는 시간
 const LEGACY_STOP_KEY = "brewlog.espresso.autoStop"; // 예전 단일 토글 — 처음 한 번 기본값으로만 사용
 
 function beep() {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain); gain.connect(ctx.destination);
-    osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0.15, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
-    osc.start(); osc.stop(ctx.currentTime + 0.4);
-  } catch { /* 오디오 미지원 */ }
+  tone(880, 0.4);
   navigator.vibrate?.([200, 80, 200]);
 }
 const round1 = (g) => Math.max(0, Math.round(g * 10) / 10);
@@ -98,7 +96,16 @@ export default function Timer({
   const [stopAtTarget, setStopAtTarget] = usePersistedFlag("brewlog.espresso.stopTarget", true, LEGACY_STOP_KEY);
   const [stopOnStall, setStopOnStall]   = usePersistedFlag("brewlog.espresso.stopStall", true, LEGACY_STOP_KEY);
   const [stopReason, setStopReason] = useState(null); // "target" | "stall" | null(직접 종료)
+  const [voiceOn, setVoiceOn]           = usePersistedFlag("brewlog.espresso.voice", false, null);
+  const [countdownOn, setCountdownOn]   = usePersistedFlag("brewlog.espresso.countdown", false, null);
+  const voiceRef = useRef(false);          // 구독 콜백·자동 전환에서 읽는 최신 값
+  useEffect(() => { voiceRef.current = voiceOn; }, [voiceOn]);
+  const say = useCallback((ko, en) => { if (voiceRef.current) speak(lang === "en" ? en : ko, lang); }, [lang]);
+  const nearHitRef = useRef(false);
+  const [count, setCount] = useState(null); // 3·2·1 카운트다운 중인 숫자
+  const countRef = useRef(null);
   const [target, setTarget] = useState(0); // 인퓨전 시작 시점의 목표 추출량
+  const nearGap = Math.max(2, Math.min(6, Math.round(target * 0.15))); // 목표 직전 알림 기준(g)
   const [plan, setPlan] = useState({ infusion: 0, total: 0 }); // 시작 시점의 예정 인퓨전·총 시간
   const planInf = parseInt(infusionValue) || 0;
   const planTotal = parseInt(value) || 0;
@@ -185,17 +192,24 @@ export default function Timer({
       const sc = getScaleState();
       if (done || sc.status !== "connected" || sc.grams == null || sc.updatedAt === lastAt) return;
       lastAt = sc.updatedAt;
+      const left = target - sc.grams;
+      if (target > 0 && left > 0 && left <= nearGap && sc.grams > startG + 1 && !nearHitRef.current) {
+        nearHitRef.current = true;
+        tone(1175, 0.15);
+        say(`${Math.ceil(left)}그램 남았어요`, `${Math.ceil(left)} grams left`);
+      }
       if (target > 0 && sc.grams >= target && !targetHitRef.current) {
         targetHitRef.current = true;
         beep();
         if (stopAtTarget) { done = true; stopRef.current?.({ reason: "target" }); return; }
+        say("목표 도달", "Target reached");
       }
       if (stall) {
         const r = stall(sc.grams, sc.updatedAt);
         if (r) { done = true; beep(); stopRef.current?.({ reason: "stall", endedAt: r.endedAt }); }
       }
     });
-  }, [running, scaleOn, phase, target, stopAtTarget, stopOnStall]);
+  }, [running, scaleOn, phase, target, stopAtTarget, stopOnStall, nearGap, say]);
 
   // ── 타이머 헬퍼 ───────────────────────────────────────────────
   const autoExtractRef = useRef(null); // 예정 인퓨전 시간에 추출로 넘기는 타이머
@@ -232,6 +246,7 @@ export default function Timer({
     setYieldG(null);
     setStopReason(null);
     targetHitRef.current = false;
+    nearHitRef.current = false;
     setTarget(parseFloat(targetYield) || 0);
     setLiveWeights([]);
     if (getScaleState().status === "connected") {
@@ -311,6 +326,37 @@ export default function Timer({
     if (getScaleState().status === "connected") scaleTimerReset();
   }, [clearTimer]);
 
+  // ── 음성 안내 — 단계가 바뀔 때 / 첫 방울 / 예정 시간 ──────────────
+  useEffect(() => {
+    if (phase === "infusing") say("인퓨전", "Infusion");
+    else if (phase === "extracting") say("추출 시작", "Extraction");
+    else if (phase === "done") say("추출 끝", "Brew finished");
+  }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps -- 단계가 바뀐 순간에만
+  useEffect(() => {
+    if (firstDrop != null && running) say(`첫 방울 ${Math.round(firstDrop)}초`, `First drop, ${Math.round(firstDrop)} seconds`);
+  }, [firstDrop]); // eslint-disable-line react-hooks/exhaustive-deps -- 처음 잡힌 순간에만
+  useEffect(() => {
+    // 저울 목표가 없을 때만: 예정 총 시간이 되면 알림 (저울이 있으면 무게 기준 안내가 우선)
+    if (phase !== "extracting" || plan.total <= 0 || (scaleOn && target > 0)) return;
+    if (infusionSecs + elapsed === plan.total) { beep(); say("예정 시간이에요", "Planned time"); }
+  }, [elapsed]); // eslint-disable-line react-hooks/exhaustive-deps -- 1초마다 한 번 확인
+
+  // ── 3·2·1 카운트다운 후 시작 ────────────────────────────────────
+  useEffect(() => () => clearTimeout(countRef.current), []);
+  const startManual = useCallback(() => {
+    if (!countdownOn) { startInfusion(); return; }
+    if (count != null) return;
+    let n = 3;
+    const step = () => {
+      if (n === 0) { setCount(null); tone(1320, 0.5); startInfusion(); return; }
+      setCount(n);
+      tone(660, 0.15);
+      n -= 1;
+      countRef.current = setTimeout(step, 1000);
+    };
+    step();
+  }, [countdownOn, count, startInfusion]);
+
   // ── 완료 후 수동 적용 ─────────────────────────────────────────
   const applyManual = useCallback(() => {
     onInfusionChange(String(infusionSecs));
@@ -378,7 +424,7 @@ export default function Timer({
     };
   };
   const arActions = {
-    idle: [{ label: planInf > 0 ? (en ? "Start" : "시작") : (en ? "Start Extraction" : "추출 시작"), onClick: startInfusion, color: planInf > 0 ? "#b9560f" : "#1e8449" }],
+    idle: [{ label: planInf > 0 ? (en ? "Start" : "시작") : (en ? "Start Extraction" : "추출 시작"), onClick: startManual, color: planInf > 0 ? "#b9560f" : "#1e8449" }],
     infusing: [{ label: en ? "Extract now" : "지금 추출로", onClick: startExtraction, color: "#1e8449" }],
     extracting: [{ label: en ? "Stop" : "종료", onClick: stop }],
     done: [{ label: t?.timerReset || "초기화", onClick: reset }],
@@ -483,8 +529,8 @@ export default function Timer({
         {/* 경과 시간 디스플레이 */}
         <div style={{ textAlign: "center", marginBottom: "10px" }}>
           {phase === "idle" && (
-            <div style={{ fontSize: "2rem", fontFamily: "'DM Sans', sans-serif", fontWeight: 700, color: "var(--steam)" }}>
-              00
+            <div aria-live="assertive" style={{ fontSize: count != null ? "3rem" : "2rem", fontFamily: "'DM Sans', sans-serif", fontWeight: 700, color: count != null ? "#e67e22" : "var(--steam)" }}>
+              {count != null ? count : "00"}
             </div>
           )}
 
@@ -568,7 +614,10 @@ export default function Timer({
               </div>
               {running && target > 0 && (
                 <div style={{ fontSize: "0.68rem", fontWeight: 600, color: hit ? "#27ae60" : "var(--muted)" }}>
-                  {lang === "en" ? `Target ${target}g` : `목표 ${target}g`}{hit && (lang === "en" ? " ✓ reached" : " ✓ 도달")}
+                  {lang === "en" ? `Target ${target}g` : `목표 ${target}g`}
+                  {hit
+                    ? (lang === "en" ? " ✓ reached" : " ✓ 도달")
+                    : <span style={{ color: target - g <= nearGap ? "#d35400" : "#2980b9" }}> · {Math.ceil(Math.max(0, target - g) * 10) / 10}g {lang === "en" ? "to go" : "남음"}</span>}
                 </div>
               )}
               {!running && (
@@ -611,10 +660,27 @@ export default function Timer({
           );
         })()}
 
+        {/* 안내 옵션 — 음성 / 카운트다운 */}
+        {phase !== "done" && (
+          <AutoStopOptions
+            title={lang === "en" ? "GUIDANCE" : "안내"}
+            options={[
+              {
+                key: "voice", on: voiceOn, onToggle: setVoiceOn, disabled: !canSpeak,
+                label: canSpeak ? (lang === "en" ? "Voice guide" : "음성 안내") : (lang === "en" ? "Voice guide (not supported)" : "음성 안내 (이 브라우저 미지원)"),
+              },
+              {
+                key: "countdown", on: countdownOn, onToggle: setCountdownOn, disabled: running,
+                label: lang === "en" ? "3·2·1 countdown" : "3·2·1 카운트다운",
+              },
+            ]}
+          />
+        )}
+
         {/* 컨트롤 버튼 */}
         <div className="timer-btns">
           {phase === "idle" && (
-            <button type="button" className="timer-start" onClick={startInfusion} style={{ background: planInf > 0 ? "#e67e22" : "#27ae60" }}>
+            <button type="button" className="timer-start" onClick={startManual} disabled={count != null} style={{ background: planInf > 0 ? "#e67e22" : "#27ae60" }}>
               {planInf > 0
                 ? (lang === "en" ? `Start (infusion ${planInf}s → extraction)` : `시작 (인퓨전 ${planInf}초 → 추출)`)
                 : (lang === "en" ? "Start Extraction" : "추출 시작")}
