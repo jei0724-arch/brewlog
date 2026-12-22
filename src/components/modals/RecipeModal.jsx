@@ -37,6 +37,7 @@ import { CoffeeBeanIcon, BrandInput, TagInput, FlavorRadar } from "../ui";
 import Timer from "../recipes/Timer";
 import HandDripTimer from "../recipes/HandDripTimer";
 import PourScaler from "../recipes/PourScaler";
+import { FAMOUS_RECIPES, famousToPreset } from "../../constants/famousRecipes";
 
 // ── OpenWeatherMap API ───────────────────────────────────────────
 const OWM_KEY    = import.meta.env.VITE_OWM_KEY;
@@ -661,6 +662,7 @@ export default function RecipeModal({
     return out;
   })();
   const [activeRecentId, setActiveRecentId] = useState(null);
+  const [activeFamousId, setActiveFamousId] = useState(null);
 
   const applyRecentRecipe = (r) => {
     applyPreset({
@@ -1206,6 +1208,39 @@ export default function RecipeModal({
             </div>
           )}
 
+
+          {/* ── 유명 레시피로 시작 (원작자 공개 레시피, constants/famousRecipes) — 새 기록일 때만 ── */}
+          {!isEdit && (
+          <div style={{ gridColumn:"1 / -1", marginBottom:"14px", minWidth:0 }}>
+            <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--muted)", fontWeight:600, marginBottom:"8px" }}>
+              {lang === "en" ? "Start from a famous recipe (hand drip)" : "유명 레시피로 시작 (핸드드립)"}
+            </div>
+            <div style={{ display:"flex", gap:"8px", overflowX:"auto", paddingBottom:"2px", scrollbarWidth:"none" }}>
+              {FAMOUS_RECIPES.map((r) => {
+                const active = activeFamousId === r.id;
+                return (
+                  <button key={r.id} type="button"
+                    onClick={() => {
+                      if (active) { clearPreset(); setActiveFamousId(null); return; }
+                      applyPreset(famousToPreset(r));
+                      setActiveFamousId(r.id); setActivePresetId(null); setActiveRecentId(null);
+                    }}
+                    style={{ flex:"0 0 auto", maxWidth:"220px", minHeight:"52px", padding:"8px 12px", borderRadius:"10px", textAlign:"left", cursor:"pointer",
+                      border:`1px solid ${active ? "var(--espresso)" : "var(--steam)"}`,
+                      background: active ? "var(--espresso)" : "var(--foam)",
+                      color: active ? "var(--cream)" : "var(--espresso)", fontFamily:"'DM Sans',sans-serif", transition:"all 0.15s" }}>
+                    <div style={{ fontSize:"0.8rem", fontWeight:600, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>
+                      {r.author} · {lang === "en" ? r.name.en : r.name.ko}
+                    </div>
+                    <div style={{ fontSize:"0.7rem", opacity:0.7, whiteSpace:"nowrap", marginTop:"2px" }}>
+                      {r.dripper} · {r.gram}g → {r.water}g · {r.temp}°C
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          )}
 
           {/* ── 빠른 시작: 최근 기록 / 프리셋 ── */}
           {(recentRecipes.length > 0 || presets.length > 0) && (
