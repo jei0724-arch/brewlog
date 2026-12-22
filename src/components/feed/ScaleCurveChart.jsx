@@ -8,6 +8,7 @@
    ─ stageEnds: 푸어 단계 경계 시점(초) — 옅은 세로선
    ─ infusion: 에스프레소 인퓨전 길이(초) — 0~그 시점을 주황 띠로, 끝에 "추출" 세로선
      (생략하면 curve.infusion 사용 / 비교 곡선의 compare.infusion은 점선 눈금으로)
+   ─ curve.setup === "server": 핸드드립 드로다운 모드 (서버에 떨어진 커피 무게) → 표시만 다르게
    ─ recharts 없이 SVG로 직접 그림 (번들 크기 절약)
    ============================================================ */
 import { useState, useRef } from "react";
@@ -93,6 +94,18 @@ export default function ScaleCurveChart({
             {live ? (en ? "Now " : "현재 ") : (en ? "Final " : "최종 ")}
             <b style={{ color: "var(--espresso)" }}>{lastW.toFixed(live ? 1 : 0)}g</b> · {fmtT(mainT)}
           </span>
+        </div>
+      )}
+
+      {(curve?.setup === "server" || (compare && (compare.setup || "") !== (curve?.setup || ""))) && (
+        <div style={{ fontFamily: font, fontSize: "0.62rem", color: "var(--muted)", marginBottom: "4px" }}>
+          {curve?.setup === "server" && (en ? "Coffee in the server (drawdown included)" : "서버에 떨어진 커피 무게 (드로다운 포함)")}
+          {compare && (compare.setup || "") !== (curve?.setup || "") && (
+            <span style={{ color: "#b9560f" }}>
+              {curve?.setup === "server" ? " · " : ""}
+              {en ? "Measured differently from the compared brew" : "비교 기록과 측정 방식이 달라요 (부은 물 vs 서버 커피)"}
+            </span>
+          )}
         </div>
       )}
 

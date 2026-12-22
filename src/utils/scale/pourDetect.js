@@ -68,23 +68,25 @@ export function createPourDetector() {
    ─ push(grams, tMs) → 멈춤이 확정되면 { endedAt, grams } 반환 (endedAt = 마지막으로 무게가
      늘어난 시각 ≒ 실제로 추출이 끝난 순간), 그 외 null
    ─ minGrams: 이만큼 나오기 전엔 판단하지 않음 (첫 방울 전 대기·인퓨전 정체 무시)
+   ─ ready(): 추가 조건 (예: 마지막 단계가 시작됐는지) — false면 판단하지 않음
+   ─ windowMs/range: 드로다운처럼 끝 방울이 길게 이어지면 조금 넉넉하게
    ────────────────────────────────────────────────────────────── */
 const STALL_MS = 4000;
 const STALL_RANGE = 0.3;
 
-export function createStallDetector({ minGrams = 3 } = {}) {
+export function createStallDetector({ minGrams = 3, ready = null, windowMs = STALL_MS, range = STALL_RANGE } = {}) {
   let samples = [];
   return function push(g, t) {
     if (g == null || !Number.isFinite(g)) return null;
     const prev = samples[samples.length - 1];
     if (prev && t <= prev.t) return null;
     samples.push({ g, t });
-    samples = samples.filter((s) => t - s.t <= STALL_MS + 1500);
-    if (g < minGrams) return null;
-    const win = samples.filter((s) => t - s.t <= STALL_MS);
-    if (!win.length || t - win[0].t < STALL_MS * 0.9) return null;
+    samples = samples.filter((s) => t - s.t <= windowMs + 1500);
+    if (g < minGrams || (ready && !ready())) return null;
+    const win = samples.filter((s) => t - s.t <= windowMs);
+    if (!win.length || t - win[0].t < windowMs * 0.9) return null;
     const gs = win.map((s) => s.g);
-    if (Math.max(...gs) - Math.min(...gs) > STALL_RANGE) return null;
+    if (Math.max(...gs) - Math.min(...gs) > range) return null;
     // 지금 무게에 처음 가까워진 시각 = 추출이 끝난 순간
     const reached = samples.find((s) => Math.abs(s.g - g) <= 0.15) || win[0];
     samples = [];

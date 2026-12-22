@@ -1824,7 +1824,8 @@ export default function RecipeModal({
                 referenceLabel={referenceLabel}
                 onCurveChange={(c) => {
                   // 저울 기록의 마지막 무게 = 실제로 부은 총 물량 → 추출량에도 반영
-                  const last = c?.weights?.[c.weights.length - 1];
+                  // (드로다운 모드는 서버에 떨어진 커피 무게라 부은 물량이 아님 → 반영 안 함)
+                  const last = c?.setup === "server" ? 0 : c?.weights?.[c.weights.length - 1];
                   setForm((f) => ({ ...f, scaleCurve: c, ...(last > 0 ? { espressoMl: String(Math.round(last)) } : {}) }));
                   if (last > 0) setErrors((p) => ({ ...p, espressoMl:false }));
                 }}

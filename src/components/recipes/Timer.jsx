@@ -11,7 +11,7 @@
      · 인퓨전 시작 = 저울 영점 + 저울 타이머 시작
      · 진행 중 실시간 추출량(g)·비율(1:x)·목표 추출량 도달 알림
      · 종료 시 onYieldChange(추출량) — 남은 방울을 위해 3초 뒤 한 번 더 갱신
-     · 자동 종료(기본 켬, 끌 수 있음): 추출 중 ① 목표 추출량에 도달하거나 ② 무게가 4초 넘게
+     · 자동 종료(각각 따로 켜고 끔, 기본 켬): 추출 중 ① 목표 추출량에 도달하거나 ② 무게가 4초 넘게
        멈추면(utils/scale/pourDetect의 createStallDetector) 종료. ②는 무게가 마지막으로 늘어난
        시점을 추출 끝으로 보고 시간·곡선을 거기까지로 기록
      · 곡선에 인퓨전 길이도 저장 { ..., infusion } → 그래프에 인퓨전 구간·추출 시작선 표시
@@ -23,12 +23,13 @@ import {
   useScale, getScaleState, subscribeScale, tareScale, scaleTimerStart, scaleTimerPause, scaleTimerReset,
 } from "../../hooks/useScale";
 import ScalePanel from "./ScalePanel";
+import AutoStopOptions from "./AutoStopOptions";
+import { usePersistedFlag } from "../../hooks/usePersistedFlag";
 import ScaleCurveChart from "../feed/ScaleCurveChart";
 import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
 
 const SETTLE_MS = 3000; // 종료 후 마지막 방울까지 기다리는 시간
-const AUTO_STOP_KEY = "brewlog.espresso.autoStop";
-const readAutoStop = () => { try { return localStorage.getItem(AUTO_STOP_KEY) !== "0"; } catch { return true; } };
+const LEGACY_STOP_KEY = "brewlog.espresso.autoStop"; // 예전 단일 토글 — 처음 한 번 기본값으로만 사용
 
 function beep() {
   try {
@@ -92,12 +93,9 @@ export default function Timer({
   const [settling, setSettling] = useState(false);
   const settleRef  = useRef(null);
   const targetHitRef = useRef(false);
-  const [autoStop, setAutoStopState] = useState(readAutoStop);
+  const [stopAtTarget, setStopAtTarget] = usePersistedFlag("brewlog.espresso.stopTarget", true, LEGACY_STOP_KEY);
+  const [stopOnStall, setStopOnStall]   = usePersistedFlag("brewlog.espresso.stopStall", true, LEGACY_STOP_KEY);
   const [stopReason, setStopReason] = useState(null); // "target" | "stall" | null(직접 종료)
-  const setAutoStop = (v) => {
-    setAutoStopState(v);
-    try { localStorage.setItem(AUTO_STOP_KEY, v ? "1" : "0"); } catch { /* 저장소 막힘 */ }
-  };
   const [target, setTarget] = useState(0); // 인퓨전 시작 시점의 목표 추출량
   const [plan, setPlan] = useState({ infusion: 0, total: 0 }); // 시작 시점의 예정 인퓨전·총 시간
   const planInf = parseInt(infusionValue) || 0;
@@ -146,7 +144,7 @@ export default function Timer({
     if (!running || !scaleOn) return;
     const startG = getScaleState().grams ?? 0;
     // 추출 단계에서만, 시작 후 충분히 나온 뒤에만 "멈춤" 판단 (펌프 압력 올라가는 동안 오판 방지)
-    const stall = phase === "extracting"
+    const stall = phase === "extracting" && stopOnStall
       ? createStallDetector({ minGrams: startG + Math.max(3, target * 0.2) })
       : null;
     let lastAt = 0;
@@ -158,14 +156,14 @@ export default function Timer({
       if (target > 0 && sc.grams >= target && !targetHitRef.current) {
         targetHitRef.current = true;
         beep();
-        if (autoStop) { done = true; stopRef.current?.({ reason: "target" }); return; }
+        if (stopAtTarget) { done = true; stopRef.current?.({ reason: "target" }); return; }
       }
-      if (autoStop && stall) {
+      if (stall) {
         const r = stall(sc.grams, sc.updatedAt);
         if (r) { done = true; beep(); stopRef.current?.({ reason: "stall", endedAt: r.endedAt }); }
       }
     });
-  }, [running, scaleOn, phase, target, autoStop]);
+  }, [running, scaleOn, phase, target, stopAtTarget, stopOnStall]);
 
   // ── 타이머 헬퍼 ───────────────────────────────────────────────
   const autoExtractRef = useRef(null); // 예정 인퓨전 시간에 추출로 넘기는 타이머
@@ -547,25 +545,27 @@ export default function Timer({
           );
         })()}
 
-        {/* 자동 종료 켜기/끄기 */}
-        {scaleOn && phase !== "done" && (
-          <div style={{ textAlign: "center", marginBottom: "8px", fontFamily: "'DM Sans', sans-serif" }}>
-            <button type="button" onClick={() => setAutoStop(!autoStop)}
-              aria-pressed={autoStop}
-              style={{
-                display: "inline-flex", alignItems: "center", gap: "6px", padding: "5px 10px", borderRadius: "999px",
-                border: `1px solid ${autoStop ? "#27ae60" : "var(--steam)"}`, background: autoStop ? "#eefaf1" : "var(--foam)",
-                color: autoStop ? "#1e8449" : "var(--muted)", fontSize: "0.68rem", fontWeight: 600, cursor: "pointer",
-              }}>
-              <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: autoStop ? "#27ae60" : "var(--steam)" }} />
-              {autoStop
-                ? (lang === "en"
-                    ? `Auto-stop on${(running ? target : parseFloat(targetYield)) > 0 ? " · at target or" : " ·"} when the weight stops`
-                    : `자동 종료 켬 · ${(running ? target : parseFloat(targetYield)) > 0 ? "목표 도달 또는 " : ""}무게가 멈추면`)
-                : (lang === "en" ? "Auto-stop off" : "자동 종료 꺼짐")}
-            </button>
-          </div>
-        )}
+        {/* 자동 종료 옵션 — 목표 도달 / 무게 멈춤 각각 선택 */}
+        {scaleOn && phase !== "done" && (() => {
+          const goal = running ? target : parseFloat(targetYield) || 0;
+          return (
+            <AutoStopOptions
+              title={lang === "en" ? "AUTO-STOP" : "자동 종료"}
+              options={[
+                {
+                  key: "target", on: stopAtTarget, onToggle: setStopAtTarget, disabled: goal <= 0,
+                  label: goal > 0
+                    ? (lang === "en" ? `At target ${goal}g` : `목표 ${goal}g 도달 시`)
+                    : (lang === "en" ? "At target (set a yield)" : "목표 도달 시 (추출량 입력 필요)"),
+                },
+                {
+                  key: "stall", on: stopOnStall, onToggle: setStopOnStall,
+                  label: lang === "en" ? "When the weight stops" : "무게가 멈추면",
+                },
+              ]}
+            />
+          );
+        })()}
 
         {/* 컨트롤 버튼 */}
         <div className="timer-btns">
