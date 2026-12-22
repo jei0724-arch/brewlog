@@ -60,8 +60,8 @@ export default function ScalePanel({ lang, offset = null }) {
         {!connecting && !canAutoConnect && (
           <div style={{ fontFamily: font, fontSize: "0.6rem", color: "var(--muted)", marginTop: "3px" }}>
             {en
-              ? "This browser can't reconnect on its own, so tap once each time."
-              : "이 브라우저는 자동 재연결을 지원하지 않아 매번 한 번 눌러야 해요."}
+              ? "Tap once after opening the app — it reconnects on its own after that."
+              : "앱을 열 때 한 번만 누르면, 그 뒤로 끊겨도 자동으로 다시 연결돼요."}
           </div>
         )}
         {!connecting && (

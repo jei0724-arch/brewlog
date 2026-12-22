@@ -168,15 +168,17 @@ async function attach(dev) {
 // ── 자동 연결 ────────────────────────────────────────────────────
 function scheduleAuto(ms) {
   clearTimeout(autoTimer);
-  if (!canAutoConnect || autoStopped || autoUsers <= 0) return;
+  // getDevices가 없어도, 이번에 앱을 연 뒤 한 번 연결했던 기기(device)로는 다시 붙을 수 있음
+  if (!isScaleSupported || (!canAutoConnect && !device) || autoStopped || autoUsers <= 0) return;
   autoTimer = setTimeout(runAuto, ms);
 }
 
 async function findKnownScale() {
+  if (!canAutoConnect) return device;
   const devices = await navigator.bluetooth.getDevices();
   let lastId = null;
   try { lastId = localStorage.getItem(LAST_ID_KEY); } catch { /* 저장소 막힘 */ }
-  return devices.find((d) => d.id === lastId) || devices.find((d) => isTimemoreName(d.name || "")) || null;
+  return devices.find((d) => d.id === lastId) || devices.find((d) => isTimemoreName(d.name || "")) || device || null;
 }
 
 async function runAuto() {
