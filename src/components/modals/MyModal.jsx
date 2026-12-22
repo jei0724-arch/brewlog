@@ -23,6 +23,7 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import { auth, db } from "../../config/firebase";
+import { getNotifySettings, saveNotifySettings } from "../../utils/notifyApi";
 import { I18N }           from "../../constants/localization";
 import { COFFEE_MENUS }   from "../../constants/coffeeMenus";
 import {
@@ -159,6 +160,34 @@ export default function MyModal({ onClose, user, lang = "ko", onLogout, onShowTu
   const handleCurrency = (c) => { setCurrencyState(c); saveCurrency(c); };
 
   // ── 프로필 공개 / bio ────────────────────────────────────────────
+  // ── 댓글 메일 알림 ──
+  const [mailEnabled,  setMailEnabled]  = useState(true);
+  const [mailEmail,    setMailEmail]    = useState("");
+  const [accountEmail, setAccountEmail] = useState("");
+  const [mailLoaded,   setMailLoaded]   = useState(false);
+  const [mailSaving,   setMailSaving]   = useState(false);
+  const [mailMsg,      setMailMsg]      = useState(null);
+  useEffect(() => {
+    if (!user?.uid) return;
+    getNotifySettings()
+      .then((d) => { setMailEnabled(d.enabled); setMailEmail(d.notifyEmail || ""); setAccountEmail(d.accountEmail || ""); setMailLoaded(true); })
+      .catch(() => setMailMsg({ type:"err", text: lang==="en" ? "Couldn't load mail settings." : "메일 알림 설정을 불러오지 못했어요." }));
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveMail = async (next = {}) => {
+    const enabled = next.enabled ?? mailEnabled;
+    const email   = (next.email ?? mailEmail).trim();
+    setMailSaving(true); setMailMsg(null);
+    try {
+      await saveNotifySettings({ enabled, notifyEmail: email });
+      setMailMsg({ type:"ok", text: lang==="en" ? "Saved." : "저장했어요." });
+    } catch (e) {
+      setMailMsg({ type:"err", text: e.message === "invalid-email"
+        ? (lang==="en" ? "Please check the email address." : "이메일 주소를 확인해 주세요.")
+        : (lang==="en" ? "Couldn't save. Try again." : "저장하지 못했어요. 다시 시도해 주세요.") });
+    }
+    setMailSaving(false);
+  };
+
   const [profilePublicMy, setProfilePublicMy] = useState(true);
   const [bio,             setBio]             = useState("");
   const [bioSaving,       setBioSaving]       = useState(false);
@@ -511,6 +540,50 @@ export default function MyModal({ onClose, user, lang = "ko", onLogout, onShowTu
               <div style={{ position:"absolute", top:"3px", left: profilePublicMy ? "23px" : "3px", width:"18px", height:"18px", borderRadius:"50%", background:"white", boxShadow:"0 1px 4px rgba(0,0,0,0.2)", transition:"left 0.2s" }}/>
             </div>
           </div>
+        </div>
+
+        {/* ── 댓글 메일 알림 ── */}
+        <div className="my-section">
+          <div className="my-section-title" style={{ display:"flex", alignItems:"center", gap:"6px" }}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="3" width="13" height="10" rx="2" stroke="currentColor" strokeWidth="1.3"/><path d="M2 4l6 4.5L14 4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            {lang === "en" ? "Comment Emails" : "댓글 메일 알림"}
+          </div>
+          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"12px 14px", background:"var(--cream)", borderRadius:"var(--r-btn)", border:"1px solid var(--divider)" }}>
+            <div>
+              <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.85rem", fontWeight:500, color:"var(--espresso)", marginBottom:"2px" }}>
+                {lang==="en" ? "Email me when someone comments" : "내 레시피에 댓글이 달리면 메일 받기"}
+              </div>
+              <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--muted)", lineHeight:1.4 }}>
+                {mailEmail || accountEmail
+                  ? (lang==="en" ? `Sent to ${mailEmail || accountEmail}` : `${mailEmail || accountEmail}(으)로 보내요`)
+                  : (lang==="en" ? "Add an email below to receive them." : "아래에 이메일을 적어야 받을 수 있어요.")}
+              </div>
+            </div>
+            <div role="switch" aria-checked={mailEnabled} tabIndex={0}
+              onClick={() => { if (!mailLoaded || mailSaving) return; const v = !mailEnabled; setMailEnabled(v); saveMail({ enabled: v }); }}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
+              style={{ width:"44px", height:"24px", borderRadius:"12px", background: mailEnabled ? "var(--latte)" : "var(--steam)", position:"relative", cursor: mailLoaded ? "pointer" : "default", opacity: mailLoaded ? 1 : 0.5, transition:"background 0.2s", flexShrink:0, marginLeft:"12px" }}>
+              <div style={{ position:"absolute", top:"3px", left: mailEnabled ? "23px" : "3px", width:"18px", height:"18px", borderRadius:"50%", background:"white", boxShadow:"0 1px 4px rgba(0,0,0,0.2)", transition:"left 0.2s" }}/>
+            </div>
+          </div>
+          {mailEnabled && (
+            <div style={{ marginTop:"10px" }}>
+              <input type="email" inputMode="email" autoComplete="email" value={mailEmail}
+                onChange={(e) => setMailEmail(e.target.value)}
+                placeholder={accountEmail
+                  ? (lang==="en" ? `Leave empty to use ${accountEmail}` : `비워 두면 ${accountEmail}(으)로 보내요`)
+                  : (lang==="en" ? "you@example.com" : "받을 이메일 주소")}
+                style={{ width:"100%", padding:"0.7rem 0.9rem", border:"1px solid var(--steam)", borderRadius:"var(--r-btn)", background:"var(--cream)", fontFamily:"'DM Sans',sans-serif", fontSize:"0.9rem", color:"var(--espresso)", outline:"none", boxSizing:"border-box" }}/>
+              <div className="save-row">
+                <button className="btn-save-sm" onClick={() => saveMail()} disabled={mailSaving || !mailLoaded}>
+                  {mailSaving ? (lang==="en"?"Saving…":"저장 중…") : (lang==="en"?"Save":"저장")}
+                </button>
+              </div>
+            </div>
+          )}
+          {mailMsg && (
+            <p style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.78rem", marginTop:"6px", color: mailMsg.type==="ok" ? "#27ae60" : "#c0392b" }}>{mailMsg.text}</p>
+          )}
         </div>
 
         {/* ── 비밀번호 변경 (Google 로그인 시 숨김) ── */}

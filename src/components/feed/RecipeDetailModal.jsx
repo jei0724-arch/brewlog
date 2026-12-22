@@ -16,6 +16,7 @@ import {
   query, where, onSnapshot, serverTimestamp,
 } from "firebase/firestore";
 import { db } from "../../config/firebase";
+import { notifyCommentByEmail } from "../../utils/notifyApi";
 import { I18N }       from "../../constants/localization";
 import { COFFEE_MENUS, FLAVOR_AXES } from "../../constants/coffeeMenus";
 import { FlavorRadar } from "../ui";
@@ -93,13 +94,14 @@ export default function RecipeDetailModal({
     if (!text) return;
     setCommentLoading(true);
     try {
-      await addDoc(collection(db,"comments"), {
+      const commentRef = await addDoc(collection(db,"comments"), {
         recipeId: recipe.id, uid: currentUser.uid, author: currentUser.displayName,
         text, parentId: replyTo?.id||null, parentAuthor: replyTo?.author||null,
         createdAt: serverTimestamp(),
       });
       setReplyTo(null);
       if (recipe.uid && recipe.uid !== currentUser.uid) {
+        notifyCommentByEmail(commentRef.id); // 레시피 작성자에게 메일 (받는 주소는 서버가 찾음)
         addDoc(collection(db,"notifications"), {
           toUid: recipe.uid, type:"comment", fromUser:currentUser.displayName,
           recipeId: recipe.id, beanName: recipe.bean||"",
