@@ -6,6 +6,8 @@
    ─ live    = 추출 중 실시간 표시 (곡선 끝에 현재 위치 점, 툴팁 대신 현재값)
    ─ target  = 목표 추출량(g) — 가로 점선
    ─ stageEnds: 푸어 단계 경계 시점(초) — 옅은 세로선
+   ─ infusion: 에스프레소 인퓨전 길이(초) — 0~그 시점을 주황 띠로, 끝에 "추출" 세로선
+     (생략하면 curve.infusion 사용 / 비교 곡선의 compare.infusion은 점선 눈금으로)
    ─ recharts 없이 SVG로 직접 그림 (번들 크기 절약)
    ============================================================ */
 import { useState, useRef } from "react";
@@ -32,7 +34,7 @@ const valueAt = (curve, t) => {
 
 export default function ScaleCurveChart({
   curve, compare = null, live = false, target = 0, stageEnds = [],
-  minDuration = 0, title, labels = {}, lang,
+  minDuration = 0, title, labels = {}, lang, infusion,
 }) {
   const [hover, setHover] = useState(null); // 초 단위
   const svgRef = useRef(null);
@@ -44,7 +46,9 @@ export default function ScaleCurveChart({
   const mainT = Math.max(0, (weights.length - 1) * dt);
   const cmpW = compare?.weights || [];
   const cmpT = cmpW.length > 1 ? (cmpW.length - 1) * (compare.interval || 1) : 0;
-  const totalT = Math.max(mainT, cmpT, minDuration, 5);
+  const inf = Number(infusion ?? curve?.infusion) || 0;
+  const cmpInf = Number(compare?.infusion) || 0;
+  const totalT = Math.max(mainT, cmpT, minDuration, inf + 5, 5);
   const maxW = niceMax(Math.max(...(weights.length ? weights : [0]), ...(cmpW.length ? cmpW : [0]), target || 0));
 
   const x = (t) => PAD.l + (t / totalT) * (W - PAD.l - PAD.r);
@@ -117,6 +121,14 @@ export default function ScaleCurveChart({
               <stop offset="100%" stopColor="#b07d54" stopOpacity="0.02" />
             </linearGradient>
           </defs>
+          {inf > 0 && (
+            <g>
+              <rect x={x(0)} y={PAD.t} width={Math.max(0, x(inf) - x(0))} height={H - PAD.t - PAD.b} fill="#e67e22" opacity="0.09" />
+              <text x={(x(0) + x(inf)) / 2} y={PAD.t + 10} textAnchor="middle" fontSize="8.5" fontFamily={font} fill="#e67e22">
+                {en ? "Infusion" : "인퓨전"}
+              </text>
+            </g>
+          )}
           {yTicks.map((v) => (
             <g key={v}>
               <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} stroke="var(--divider)" strokeWidth="1" />
@@ -129,6 +141,17 @@ export default function ScaleCurveChart({
           {stageEnds.filter((t) => t > 0 && t < totalT).map((t, i) => (
             <line key={i} x1={x(t)} x2={x(t)} y1={PAD.t} y2={H - PAD.b} stroke="var(--steam)" strokeWidth="1" strokeDasharray="3 3" />
           ))}
+          {inf > 0 && (
+            <g>
+              <line x1={x(inf)} x2={x(inf)} y1={PAD.t} y2={H - PAD.b} stroke="#e67e22" strokeWidth="1.2" />
+              <text x={x(inf) + 3} y={H - PAD.b - 4} fontSize="8.5" fontFamily={font} fill="#e67e22">
+                {en ? "Extract" : "추출"} {fmtT(inf)}
+              </text>
+            </g>
+          )}
+          {cmpInf > 0 && compare && Math.abs(cmpInf - inf) >= 0.5 && (
+            <line x1={x(cmpInf)} x2={x(cmpInf)} y1={PAD.t} y2={H - PAD.b} stroke={CMP} strokeWidth="1" strokeDasharray="2 3" />
+          )}
           {target > 0 && (
             <g>
               <line x1={PAD.l} x2={W - PAD.r} y1={y(target)} y2={y(target)} stroke="#27ae60" strokeWidth="1" strokeDasharray="2 3" />
@@ -159,7 +182,12 @@ export default function ScaleCurveChart({
             padding: "4px 7px", fontFamily: font, fontSize: "0.66rem", color: "var(--espresso)",
             pointerEvents: "none", whiteSpace: "nowrap", boxShadow: "0 2px 6px rgba(0,0,0,0.08)",
           }}>
-            <div style={{ color: "var(--muted)" }}>{fmtT(hover)}</div>
+            <div style={{ color: "var(--muted)" }}>
+              {fmtT(hover)}
+              {inf > 0 && (hover < inf
+                ? <span style={{ color: "#e67e22" }}> · {en ? "infusion" : "인퓨전"}</span>
+                : <span style={{ color: "#27ae60" }}> · {en ? "extraction" : "추출"} {fmtT(hover - inf)}</span>)}
+            </div>
             {hMain != null && <div><b>{hMain.toFixed(1)}g</b> · {flowAt(curve, hover).toFixed(1)} g/s</div>}
             {hCmp != null && (
               <div style={{ color: CMP }}>

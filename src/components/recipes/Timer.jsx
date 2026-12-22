@@ -5,10 +5,13 @@
    ─ 1초 tick이 부모 RecipeModal을 재렌더하지 않음
    ─ 완료 시 onChange(총초), onInfusionChange(인퓨전초) 호출
    ─ 수동 입력 필드(인퓨전 / 추출 / 총시간)와 병행 사용 가능
+   ─ 자동 전환: 시작할 때 "인퓨전 (초)" 칸의 값을 예정 시간으로 잡고, 그 시간이 되면
+     비프와 함께 추출로 자동 전환 (중간에 "추출 시작"을 누르면 바로 전환, 0초면 바로 추출)
    ─ 블루투스 저울 연결 시(useScale):
      · 인퓨전 시작 = 저울 영점 + 저울 타이머 시작
      · 진행 중 실시간 추출량(g)·비율(1:x)·목표 추출량 도달 알림
      · 종료 시 onYieldChange(추출량) — 남은 방울을 위해 3초 뒤 한 번 더 갱신
+     · 곡선에 인퓨전 길이도 저장 { ..., infusion } → 그래프에 인퓨전 구간·추출 시작선 표시
    ─ "AR 카메라로 기록": 같은 타이머를 카메라 화면 위에 겹쳐 녹화 (BrewArCamera)
    ============================================================ */
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -84,6 +87,9 @@ export default function Timer({
   const settleRef  = useRef(null);
   const targetHitRef = useRef(false);
   const [target, setTarget] = useState(0); // 인퓨전 시작 시점의 목표 추출량
+  const [plan, setPlan] = useState({ infusion: 0, total: 0 }); // 시작 시점의 예정 인퓨전·총 시간
+  const planInf = parseInt(infusionValue) || 0;
+  const planTotal = parseInt(value) || 0;
   // 추출 곡선 — 인퓨전 시작(영점 직후)부터 0.5초 간격 기록
   const curveRef  = useRef([]);
   const sampleRef = useRef(null);
@@ -104,13 +110,13 @@ export default function Timer({
     sample();
     sampleRef.current = setInterval(sample, CURVE_STEP * 1000);
   };
-  const finishCurve = () => {
+  const finishCurve = (infusion) => {
     stopSampling();
     const raw = curveRef.current;
     if (raw.length > 1) {
       const weights = fillGaps(raw, raw.length - 1);
       setLiveWeights(weights);
-      onCurveChange?.({ device: getScaleState().deviceName || "TIMEMORE", interval: CURVE_STEP, weights });
+      onCurveChange?.({ device: getScaleState().deviceName || "TIMEMORE", interval: CURVE_STEP, weights, infusion });
     }
   };
   useEffect(() => () => { clearTimeout(settleRef.current); stopSampling(); }, []);
@@ -127,12 +133,17 @@ export default function Timer({
   }, [running, scaleOn, target, scale.grams]);
 
   // ── 타이머 헬퍼 ───────────────────────────────────────────────
+  const autoExtractRef = useRef(null); // 예정 인퓨전 시간에 추출로 넘기는 타이머
   const clearTimer = useCallback(() => {
     clearInterval(intervalRef.current);
     intervalRef.current = null;
+    clearTimeout(autoExtractRef.current);
+    autoExtractRef.current = null;
   }, []);
 
   const tick = () => setElapsed((p) => p + 1);
+
+  const startExtractionRef = useRef(null);
 
   // ── 언마운트 시 정리 ──────────────────────────────────────────
   useEffect(() => () => clearTimer(), [clearTimer]);
@@ -140,7 +151,12 @@ export default function Timer({
   // ── 인퓨전 시작 ───────────────────────────────────────────────
   const startInfusion = useCallback(() => {
     clearTimer();
-    setPhase("infusing");
+    setPlan({ infusion: planInf, total: planTotal });
+    setPhase(planInf > 0 ? "infusing" : "extracting"); // 예정 인퓨전이 0초면 바로 추출
+    if (planInf > 0) {
+      // 예정 시간이 되면 비프와 함께 추출로 자동 전환
+      autoExtractRef.current = setTimeout(() => { beep(); startExtractionRef.current(planInf); }, planInf * 1000);
+    }
     setElapsed(0);
     setInfusionSecs(0);
     setExtractionSecs(0);
@@ -154,17 +170,19 @@ export default function Timer({
       tareScale().then(() => { scaleTimerStart(); startSampling(); });
     }
     intervalRef.current = setInterval(tick, 1000);
-  }, [clearTimer, targetYield]); // eslint-disable-line react-hooks/exhaustive-deps -- startSampling은 ref·setState만 사용
+  }, [clearTimer, targetYield, planInf, planTotal]); // eslint-disable-line react-hooks/exhaustive-deps -- startSampling은 ref·setState만 사용
 
   // ── 추출 시작 (인퓨전 → 추출 전환) ────────────────────────────
-  const startExtraction = useCallback(() => {
+  // inf: 자동 전환이면 예정 인퓨전 시간(초), 버튼이면 지금까지 흐른 시간
+  const startExtraction = useCallback((inf) => {
     clearTimer();
-    const inf = elapsed;
+    if (typeof inf !== "number") inf = elapsed;
     setInfusionSecs(inf);
     setElapsed(0);
     setPhase("extracting");
     intervalRef.current = setInterval(tick, 1000);
   }, [clearTimer, elapsed]);
+  useEffect(() => { startExtractionRef.current = startExtraction; }, [startExtraction]);
 
   // ── 종료 ──────────────────────────────────────────────────────
   const stop = useCallback(() => {
@@ -193,7 +211,7 @@ export default function Timer({
           onYieldChange?.(String(fin));
         }
         setSettling(false);
-        finishCurve();
+        finishCurve(infusionSecs);
       }, SETTLE_MS);
     } else {
       stopSampling();
@@ -269,7 +287,9 @@ export default function Timer({
       color: { infusing: "#e67e22", extracting: "#2ecc71", done: "#2ecc71" }[phase] || "#fff",
       label: {
         idle: en ? "Ready" : "준비",
-        infusing: en ? "Infusion" : "인퓨전",
+        infusing: plan.infusion > 0
+          ? `${en ? "Infusion" : "인퓨전"} · ${Math.max(0, plan.infusion - elapsed)}${sec} ${en ? "to extraction" : "뒤 추출"}`
+          : (en ? "Infusion" : "인퓨전"),
         extracting: `${en ? "Extraction" : "추출"} ${elapsed}${sec}`,
         done: `${en ? "Infusion" : "인퓨전"} ${infusionSecs}${sec} + ${en ? "extraction" : "추출"} ${extractionSecs}${sec}`,
       }[phase],
@@ -281,8 +301,8 @@ export default function Timer({
     };
   };
   const arActions = {
-    idle: [{ label: en ? "Start Infusion" : "인퓨전 시작", onClick: startInfusion, color: "#b9560f" }],
-    infusing: [{ label: en ? "Start Extraction" : "추출 시작", onClick: startExtraction, color: "#1e8449" }],
+    idle: [{ label: planInf > 0 ? (en ? "Start" : "시작") : (en ? "Start Extraction" : "추출 시작"), onClick: startInfusion, color: planInf > 0 ? "#b9560f" : "#1e8449" }],
+    infusing: [{ label: en ? "Extract now" : "지금 추출로", onClick: startExtraction, color: "#1e8449" }],
     extracting: [{ label: en ? "Stop" : "종료", onClick: stop }],
     done: [{ label: t?.timerReset || "초기화", onClick: reset }],
   }[phase];
@@ -338,7 +358,8 @@ export default function Timer({
             compare={referenceCurve || null}
             live={running || settling}
             target={running ? target : parseFloat(targetYield) || 0}
-            minDuration={30}
+            minDuration={Math.max(30, running ? plan.total : 0)}
+            infusion={phase === "infusing" ? plan.infusion : phase === "idle" ? 0 : infusionSecs}
             title={running ? (lang === "en" ? "Live extraction curve" : "실시간 추출 곡선") : undefined}
             labels={{ compare: referenceLabel }}
             lang={lang}
@@ -424,6 +445,13 @@ export default function Timer({
               <div className="timer-display running" style={{ color: PHASE_COLOR[phase] }}>
                 {fmt(elapsed)}
               </div>
+              {phase === "infusing" && plan.infusion > 0 && (
+                <div style={{ fontSize: "0.68rem", color: "#e67e22", marginTop: "2px", fontFamily: "'DM Sans', sans-serif", fontWeight: 600 }}>
+                  {lang === "en"
+                    ? `Extraction starts in ${Math.max(0, plan.infusion - elapsed)}s`
+                    : `${Math.max(0, plan.infusion - elapsed)}초 뒤 추출로 넘어가요`}
+                </div>
+              )}
               {phase === "extracting" && (
                 <div style={{ fontSize: "0.62rem", color: "var(--muted)", marginTop: "2px", fontFamily: "'DM Sans', sans-serif" }}>
                   {lang === "en"
@@ -472,15 +500,17 @@ export default function Timer({
         {/* 컨트롤 버튼 */}
         <div className="timer-btns">
           {phase === "idle" && (
-            <button type="button" className="timer-start" onClick={startInfusion} style={{ background: "#e67e22" }}>
-              {lang === "en" ? "Start Infusion" : "인퓨전 시작"}
+            <button type="button" className="timer-start" onClick={startInfusion} style={{ background: planInf > 0 ? "#e67e22" : "#27ae60" }}>
+              {planInf > 0
+                ? (lang === "en" ? `Start (infusion ${planInf}s → extraction)` : `시작 (인퓨전 ${planInf}초 → 추출)`)
+                : (lang === "en" ? "Start Extraction" : "추출 시작")}
             </button>
           )}
 
           {phase === "infusing" && (
             <>
               <button type="button" className="timer-start" onClick={startExtraction} style={{ background: "#27ae60" }}>
-                {lang === "en" ? "Start Extraction" : "추출 시작"}
+                {lang === "en" ? "Extract now" : "지금 추출로"}
               </button>
               <button type="button" className="timer-reset" onClick={reset}>
                 {t?.timerReset || "초기화"}
