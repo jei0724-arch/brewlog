@@ -7,6 +7,10 @@
    ─ 출처: Hoffmann·Kasuya·Rao는 각자 공개한 레시피, Onyx는 onyxcoffeelab.com/pages/brew-guides
      (원두별 가이드 — 이름에 어떤 원두용인지 표시, 온도는 °F → °C 환산), AeroPress는 aeropress.com/pages/how-to-use
      (물은 g이 아니라 챔버 눈금으로만 나와 물량은 비워 둠, 붓기·누르기 시간은 대략값)
+     La Cabra(us.lacabra.com/pages/*-brew-guide), Heart(heartroasters.com/pages/v60·aeropress),
+     Noma Projects(nomaprojects.com/blogs/recipes/french-press), La Colombe(lacolombe.com/pages/pourover-brew-guide),
+     Counter Culture(counterculturecoffee.com/pages/quick-easy-*), Tim Wendelboe(timwendelboe.no/pages/how-to-brew-pourover-and-filter-coffee)
+     — 페이지에 시각이 없는 구간은 범위의 가운데 값을 쓰고 설명에 "약"으로 표시. 온도가 없으면 temp: null
    ─ pourStages 형식은 폼과 같음: time = 그 단계 길이(초), amount = 누적 물량(g, 문자열)
    ============================================================ */
 const st = (time, amount, label, desc) => ({ time: String(time), amount: String(amount), label, desc });
@@ -125,6 +129,171 @@ export const FAMOUS_RECIPES = [
       st(30, "", "누르기", "천천히 끝까지 누름 (시간은 대략)"),
     ],
   },
+
+  // ── 로스터리 공식 브루 가이드 ──────────────────────────────────
+  {
+    id: "lacabra-v60", author: "La Cabra",
+    name: { ko: "V60 3회 붓기", en: "V60 three pours" },
+    dripper: "Hario V60", gram: 15, water: 250, temp: 96,
+    grind: { ko: "중간보다 가늘게", en: "Medium-fine" },
+    stages: [
+      st(45, 60, "1차 붓기", "60g"),
+      st(45, 155, "2차 붓기", "0:45부터 155g까지"),
+      st(90, 250, "3차 붓기 → 드로다운", "1:30부터 250g까지, 3:00쯤 끝"),
+    ],
+  },
+  {
+    id: "lacabra-aeropress", author: "La Cabra",
+    name: { ko: "에어로프레스", en: "AeroPress" },
+    dripper: "AeroPress", gram: 14.5, water: 210, temp: 93,
+    grind: { ko: "필터용보다 조금 굵게", en: "Slightly coarser than filter" },
+    stages: [
+      st(60, 210, "붓기·기다리기", "210g을 한 번에 붓고 1분"),
+      st(30, 210, "젓기", "1:00에 4번 저음"),
+      st(30, 210, "누르기", "1:30에 뚜껑 닫고 30초 동안 누름"),
+    ],
+  },
+  {
+    id: "lacabra-french-press", author: "La Cabra",
+    name: { ko: "프렌치프레스 8분", en: "French press 8 min" },
+    dripper: "French Press", gram: 24, water: 330, temp: 93,
+    grind: { ko: "에어로프레스보다 조금 굵게", en: "Slightly coarser than AeroPress" },
+    stages: [
+      st(30, 330, "붓기", "330g을 붓고 필터를 올려 둠 (큰 사이즈 36g→600g, 56g→960g)"),
+      st(210, 330, "우리기", "4:00까지"),
+      st(240, 330, "크러스트 깨기", "4:00에 위를 깨고 6번 저은 뒤 8:00에 천천히 누름"),
+    ],
+  },
+  {
+    id: "heart-v60", author: "Heart Coffee",
+    name: { ko: "V60 원 푸어", en: "V60 single pour" },
+    dripper: "Hario V60", gram: 22, water: 360, temp: 94,
+    grind: { ko: "중간보다 가늘게", en: "Medium-fine" },
+    stages: [
+      st(30, 45, "뜸", "40~50g, 저은 뒤 약 20초 가스 빼기"),
+      st(90, 360, "천천히 붓기", "360g까지 — 붓기는 약 2:00에 끝"),
+      st(30, 360, "드로다운", "총 2:20~2:30"),
+    ],
+  },
+  {
+    id: "heart-aeropress", author: "Heart Coffee",
+    name: { ko: "에어로프레스", en: "AeroPress" },
+    dripper: "AeroPress", gram: 18, water: 270, temp: 94,
+    grind: { ko: "드립용보다 조금 가늘게", en: "A bit finer than drip" },
+    stages: [
+      st(50, 270, "붓기·젓기", "270g을 붓고 저음"),
+      st(55, 270, "젓기", "0:50에 플런저를 빼고 5초 저음"),
+      st(20, 270, "젓고 누르기", "1:45에 5초 저은 뒤 20초 동안 누름"),
+    ],
+  },
+  {
+    id: "noma-french-press", author: "Noma Projects",
+    name: { ko: "프렌치프레스 (종이 필터)", en: "French press (paper filter)" },
+    dripper: "French Press", gram: 16, water: 250, temp: 100,
+    grind: { ko: "보통 프렌치프레스보다 가늘게 (코만단테 12~14클릭)", en: "Finer than usual (Comandante 12-14 clicks)" },
+    stages: [
+      st(15, 250, "붓기·젓기", "끓는 물 250g, 10~12초 저음"),
+      st(120, 250, "기다리기", "2분"),
+      st(60, 250, "누르기", "1분 넘게 천천히"),
+    ],
+  },
+  {
+    id: "lacolombe-pourover", author: "La Colombe",
+    name: { ko: "푸어오버", en: "Pour over" },
+    dripper: "Pour over", gram: 20, water: 330, temp: 93,
+    grind: { ko: "고운 소금 정도", en: "Like table salt" },
+    stages: [
+      st(30, 40, "뜸", "40g, 20~30초"),
+      st(120, 330, "붓기 → 드로다운", "330g까지 원을 그리며, 총 2:30"),
+    ],
+  },
+  {
+    id: "cc-v60", author: "Counter Culture",
+    name: { ko: "V60 30초 간격", en: "V60 every 30 s" },
+    dripper: "Hario V60", gram: 30, water: 500, temp: 93,
+    grind: { ko: "중간보다 가늘게 (고운 소금)", en: "Medium-fine (table salt)" },
+    stages: [
+      st(30, 60, "뜸", "60g"),
+      st(30, 200, "2차 붓기", "200g"),
+      st(30, 300, "3차 붓기", "300g"),
+      st(30, 400, "4차 붓기", "400g"),
+      st(30, 500, "5차 붓기", "500g"),
+      st(75, 500, "드로다운", "3:30~4:00에 끝"),
+    ],
+  },
+  {
+    id: "cc-kalita", author: "Counter Culture",
+    name: { ko: "칼리타 웨이브 30초 간격", en: "Kalita Wave every 30 s" },
+    dripper: "Kalita Wave", gram: 30, water: 500, temp: 93,
+    grind: { ko: "중간 (굵은 소금보다 조금 가늘게)", en: "Medium" },
+    stages: [
+      st(30, 60, "뜸", "60g"),
+      st(30, 200, "2차 붓기", "200g"),
+      st(30, 300, "3차 붓기", "300g"),
+      st(30, 400, "4차 붓기", "400g"),
+      st(30, 500, "5차 붓기", "500g"),
+      st(75, 500, "드로다운", "3:30~4:00에 끝"),
+    ],
+  },
+  {
+    id: "cc-chemex", author: "Counter Culture",
+    name: { ko: "케멕스 30초 간격", en: "Chemex every 30 s" },
+    dripper: "Chemex", gram: 45, water: 750, temp: 93,
+    grind: { ko: "중간보다 굵게 (굵은 소금)", en: "Medium-coarse (kosher salt)" },
+    stages: [
+      st(30, 100, "뜸", "100g"),
+      st(30, 200, "2차 붓기", "200g"),
+      st(30, 300, "3차 붓기", "300g"),
+      st(30, 400, "4차 붓기", "400g"),
+      st(30, 500, "5차 붓기", "500g"),
+      st(30, 600, "6차 붓기", "600g"),
+      st(30, 700, "7차 붓기", "700g"),
+      st(30, 750, "8차 붓기", "750g"),
+      st(30, 750, "드로다운", "4:00~5:00에 끝 (약)"),
+    ],
+  },
+  {
+    id: "cc-french-press", author: "Counter Culture",
+    name: { ko: "프렌치프레스", en: "French press" },
+    dripper: "French Press", gram: 45, water: 800, temp: 96,
+    grind: { ko: "중간보다 굵게 (굵은 소금)", en: "Medium-coarse (kosher salt)" },
+    stages: [
+      st(30, 800, "붓기", "800g"),
+      st(330, 800, "젓고 우리기", "0:30에 젓고 뚜껑 덮음 — 6:00에 천천히 누름"),
+    ],
+  },
+  {
+    id: "cc-aeropress", author: "Counter Culture",
+    name: { ko: "에어로프레스 (인버티드)", en: "AeroPress (inverted)" },
+    dripper: "AeroPress", gram: 18, water: 200, temp: 93,
+    grind: { ko: "푸어오버보다 조금 가늘게", en: "Slightly finer than pour over" },
+    stages: [
+      st(90, 200, "붓고 우리기", "200g, 저은 뒤 캡을 닫고 1:30까지"),
+      st(15, 200, "뒤집어 누르기", "쉭 소리가 날 때까지 약 15초"),
+    ],
+  },
+  {
+    id: "wendelboe-pourover", author: "Tim Wendelboe",
+    name: { ko: "푸어오버 (65g/L)", en: "Pour over (65 g/L)" },
+    dripper: "Pour over", gram: 32.5, water: 500, temp: null,
+    grind: { ko: "필터용 (양이 적으면 더 가늘게)", en: "Filter (finer for smaller brews)" },
+    stages: [
+      st(30, 60, "뜸", "약 60g을 붓고 저음"),
+      st(30, 200, "2차 붓기", "약 0:30부터 200g까지"),
+      st(90, 500, "원 그리며 붓기", "500g까지 — 붓기는 2:00~2:30에 끝 (약)"),
+      st(60, 500, "드로다운", "약 1분 더"),
+    ],
+  },
+];
+
+// 기구 분류 (폼의 필터 칩)
+export const BREWER_GROUPS = [
+  { key: "v60", ko: "V60·원뿔", en: "V60 / cone", test: (d) => /v60|origami|cone/i.test(d) },
+  { key: "kalita", ko: "칼리타", en: "Kalita", test: (d) => /kalita/i.test(d) },
+  { key: "chemex", ko: "케멕스", en: "Chemex", test: (d) => /chemex/i.test(d) },
+  { key: "aeropress", ko: "에어로프레스", en: "AeroPress", test: (d) => /aeropress/i.test(d) },
+  { key: "press", ko: "프렌치프레스", en: "French press", test: (d) => /french/i.test(d) },
+  { key: "other", ko: "기타 푸어오버", en: "Other pour over", test: (d) => /^pour over$/i.test(d) },
 ];
 
 // 폼의 applyPreset에 넘길 값으로 변환
@@ -137,7 +306,7 @@ export function famousToPreset(r) {
     handDripName: r.dripper,
     gram: String(r.gram),
     espressoMl: r.water ? String(r.water) : "",
-    waterTemp: String(r.temp),
+    waterTemp: r.temp ? String(r.temp) : "",
     seconds: String(total),
     infusionSeconds: "0",
     // 분쇄도는 그라인더마다 숫자가 달라 첫 단계 설명에 말로 남김

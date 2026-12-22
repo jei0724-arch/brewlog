@@ -37,7 +37,7 @@ import { CoffeeBeanIcon, BrandInput, TagInput, FlavorRadar } from "../ui";
 import Timer from "../recipes/Timer";
 import HandDripTimer from "../recipes/HandDripTimer";
 import PourScaler from "../recipes/PourScaler";
-import { FAMOUS_RECIPES, famousToPreset } from "../../constants/famousRecipes";
+import { FAMOUS_RECIPES, BREWER_GROUPS, famousToPreset } from "../../constants/famousRecipes";
 
 // ── OpenWeatherMap API ───────────────────────────────────────────
 const OWM_KEY    = import.meta.env.VITE_OWM_KEY;
@@ -663,6 +663,7 @@ export default function RecipeModal({
   })();
   const [activeRecentId, setActiveRecentId] = useState(null);
   const [activeFamousId, setActiveFamousId] = useState(null);
+  const [famousGroup, setFamousGroup] = useState("all");
 
   const applyRecentRecipe = (r) => {
     applyPreset({
@@ -1215,8 +1216,21 @@ export default function RecipeModal({
             <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--muted)", fontWeight:600, marginBottom:"8px" }}>
               {lang === "en" ? "Start from a published recipe" : "알려진 레시피로 시작"}
             </div>
+            <div style={{ display:"flex", gap:"6px", flexWrap:"wrap", marginBottom:"8px" }}>
+              {[{ key:"all", ko:"전체", en:"All" }, ...BREWER_GROUPS].map((g) => {
+                const on = famousGroup === g.key;
+                const n = g.key === "all" ? FAMOUS_RECIPES.length : FAMOUS_RECIPES.filter((r) => g.test(r.dripper)).length;
+                return (
+                  <button key={g.key} type="button" onClick={() => setFamousGroup(g.key)} aria-pressed={on}
+                    style={{ padding:"4px 10px", minHeight:"30px", borderRadius:"999px", cursor:"pointer", fontFamily:"'DM Sans',sans-serif", fontSize:"0.7rem",
+                      border:`1px solid ${on ? "var(--espresso)" : "var(--steam)"}`, background: on ? "var(--espresso)" : "var(--foam)", color: on ? "var(--cream)" : "var(--muted)" }}>
+                    {lang === "en" ? g.en : g.ko} {n}
+                  </button>
+                );
+              })}
+            </div>
             <div style={{ display:"flex", gap:"8px", overflowX:"auto", paddingBottom:"2px", scrollbarWidth:"none" }}>
-              {FAMOUS_RECIPES.map((r) => {
+              {FAMOUS_RECIPES.filter((r) => famousGroup === "all" || BREWER_GROUPS.find((g) => g.key === famousGroup)?.test(r.dripper)).map((r) => {
                 const active = activeFamousId === r.id;
                 return (
                   <button key={r.id} type="button"
@@ -1233,7 +1247,7 @@ export default function RecipeModal({
                       {r.author} · {lang === "en" ? r.name.en : r.name.ko}
                     </div>
                     <div style={{ fontSize:"0.7rem", opacity:0.7, whiteSpace:"nowrap", marginTop:"2px" }}>
-                      {r.dripper} · {r.gram}g{r.water ? ` → ${r.water}g` : ""} · {r.temp}°C
+                      {r.dripper} · {r.gram}g{r.water ? ` → ${r.water}g` : ""}{r.temp ? ` · ${r.temp}°C` : ""}
                     </div>
                   </button>
                 );
