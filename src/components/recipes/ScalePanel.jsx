@@ -4,16 +4,20 @@
    ─ 연결 전: "저울 연결" 버튼 (+ 목록에 안 보일 때 전체 기기 보기)
    ─ 연결 후: 실시간 무게 / 유량 / 배터리 + 영점 + 연결 해제
    ─ Web Bluetooth 미지원 브라우저(iOS 등)에서는 안내 문구만 표시
+   ─ 화면에 뜨면 enableAutoConnect() → 전에 연결했던 저울을 버튼 없이 자동 연결
+   ─ offset: 추출 중이면 붓기 시작 때의 무게를 빼서 "부은 물의 양"으로 표시
    ============================================================ */
+import { useEffect } from "react";
 import {
-  useScale, isScaleSupported, connectScale, disconnectScale, tareScale,
+  useScale, isScaleSupported, canAutoConnect, connectScale, disconnectScale, tareScale, enableAutoConnect,
 } from "../../hooks/useScale";
 
 const font = "'DM Sans',sans-serif";
 
-export default function ScalePanel({ lang }) {
+export default function ScalePanel({ lang, offset = null }) {
   const s = useScale();
   const en = lang === "en";
+  useEffect(() => (isScaleSupported ? enableAutoConnect() : undefined), []);
 
   if (!isScaleSupported) {
     return (
@@ -35,17 +39,31 @@ export default function ScalePanel({ lang }) {
   if (!connected) {
     return (
       <div style={{ marginBottom: "10px", textAlign: "center" }}>
-        <button type="button" disabled={connecting}
+        <button type="button" disabled={connecting && !s.auto}
           onClick={() => connectScale({ lang })}
           style={{
             width: "100%", padding: "9px", borderRadius: "10px", border: "1px dashed var(--latte)",
             background: "#FDF6EF", color: "var(--latte)", fontFamily: font, fontSize: "0.8rem", fontWeight: 600,
-            cursor: connecting ? "wait" : "pointer",
+            cursor: connecting && !s.auto ? "wait" : "pointer",
           }}>
-          {connecting
+          {connecting && s.auto
+            ? (en ? `Connecting to ${s.deviceName || "your scale"} automatically…` : `${s.deviceName || "저울"} 자동 연결 중… (저울을 켜 두세요)`)
+            : connecting
             ? (en ? "Connecting…" : "연결 중…")
             : (en ? "Connect Bluetooth scale (TIMEMORE)" : "블루투스 저울 연결 (타임모어)")}
         </button>
+        {connecting && s.auto && (
+          <div style={{ fontFamily: font, fontSize: "0.62rem", color: "var(--muted)", marginTop: "3px" }}>
+            {en ? "Tap to pick a different scale" : "다른 저울을 쓰려면 눌러서 직접 고르세요"}
+          </div>
+        )}
+        {!connecting && !canAutoConnect && (
+          <div style={{ fontFamily: font, fontSize: "0.6rem", color: "var(--muted)", marginTop: "3px" }}>
+            {en
+              ? "This browser can't reconnect on its own, so tap once each time."
+              : "이 브라우저는 자동 재연결을 지원하지 않아 매번 한 번 눌러야 해요."}
+          </div>
+        )}
         {!connecting && (
           <button type="button" onClick={() => connectScale({ lang, showAll: true })}
             style={{ background: "none", border: "none", color: "var(--muted)", fontFamily: font, fontSize: "0.64rem", textDecoration: "underline", cursor: "pointer", marginTop: "4px" }}>
@@ -59,7 +77,8 @@ export default function ScalePanel({ lang }) {
     );
   }
 
-  const grams = s.grams;
+  const net = offset != null && s.grams != null;
+  const grams = net ? s.grams - offset : s.grams;
   return (
     <div style={{ marginBottom: "10px", padding: "10px 12px", background: "var(--cream)", border: "1px solid var(--divider)", borderRadius: "10px" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px" }}>
@@ -77,13 +96,21 @@ export default function ScalePanel({ lang }) {
             {grams == null ? "—" : grams.toFixed(1)}
           </span>
           <span style={{ fontFamily: font, fontSize: "0.9rem", color: "var(--muted)", marginLeft: "3px" }}>g</span>
+          {net && (
+            <span style={{ fontFamily: font, fontSize: "0.6rem", color: "var(--muted)", marginLeft: "4px" }}>
+              {en ? "poured" : "부은 물"}
+            </span>
+          )}
           <span style={{ fontFamily: font, fontSize: "0.72rem", color: "#2980b9", marginLeft: "10px" }}>
             {(s.flow || 0).toFixed(1)} g/s
           </span>
         </div>
-        <button type="button" onClick={tareScale} style={smallBtn}>
-          {en ? "Tare" : "영점"}
-        </button>
+        {/* 추출 중 영점을 바꾸면 기록 기준이 틀어지므로 숨김 */}
+        {!net && (
+          <button type="button" onClick={tareScale} style={smallBtn}>
+            {en ? "Tare" : "영점"}
+          </button>
+        )}
       </div>
     </div>
   );

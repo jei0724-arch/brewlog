@@ -5,11 +5,14 @@
    ─ useScale()은 useSyncExternalStore로 구독 (무게 알림 100ms마다 갱신)
    ─ 지원: Chrome/Edge (PC), Chrome (안드로이드). iOS·Safari·Firefox는 미지원
    ─ 사용자 제스처(버튼 클릭) 안에서만 connect() 호출 가능 (브라우저 정책)
+   ─ 자동 연결: 한 번 연결을 허락한 저울은 navigator.bluetooth.getDevices()로 다시 찾아
+     버튼 없이 연결 (타이머 화면이 떠 있는 동안 저울이 켜질 때까지 계속 시도,
+     연결이 끊기면 다시 시도). 사용자가 "연결 해제"를 누르면 그 세션에선 멈춤
    ============================================================ */
 import { useSyncExternalStore } from "react";
 import {
   SERVICE_UUID, NOTIFY_UUID, WRITE_UUID,
-  commands, createFrameParser,
+  commands, createFrameParser, isTimemoreName,
 } from "../utils/scale/timemore";
 
 export const isScaleSupported =
@@ -23,7 +26,16 @@ const initial = {
   battery: null,
   error: "",
   updatedAt: 0,
+  auto: false, // 지금 연결 시도가 자동 연결인지 (안내 문구용)
 };
+
+export const canAutoConnect = isScaleSupported && typeof navigator.bluetooth.getDevices === "function";
+const LAST_ID_KEY = "brewlog.scale.lastId";
+let autoUsers = 0;        // 자동 연결을 원하는 화면 수 (타이머가 떠 있는 동안 > 0)
+let autoStopped = false;  // 사용자가 직접 연결 해제 → 이번 세션엔 자동 연결 안 함
+let autoTimer = null;
+let autoRunning = false;
+let connectGen = 0;     // 수동 연결이 끼어들면 늦게 끝난 자동 시도가 상태를 덮지 않도록
 
 let state = initial;
 const listeners = new Set();
@@ -73,6 +85,7 @@ function onDisconnected() {
   writeChar = null;
   notifyChar = null;
   setState({ ...initial, deviceName: state.deviceName });
+  scheduleAuto(2000); // 저울이 꺼졌다 켜지거나 멀어졌다 돌아오면 다시 붙음
 }
 
 function friendlyError(err, lang) {
@@ -90,8 +103,10 @@ function friendlyError(err, lang) {
 // showAll: 기본 필터로 저울이 목록에 안 보일 때, 주변 기기 전체를 보여주는 대체 경로
 export async function connectScale({ showAll = false, lang = "ko" } = {}) {
   if (!isScaleSupported) return;
-  if (state.status === "connecting") return;
-  setState({ status: "connecting", error: "" });
+  if (state.status === "connecting" && !state.auto) return;
+  clearTimeout(autoTimer);
+  connectGen += 1;
+  setState({ status: "connecting", error: "", auto: false });
   try {
     const options = showAll
       ? { acceptAllDevices: true, optionalServices: [SERVICE_UUID] }
@@ -103,36 +118,102 @@ export async function connectScale({ showAll = false, lang = "ko" } = {}) {
           ],
           optionalServices: [SERVICE_UUID],
         };
-    device = await navigator.bluetooth.requestDevice(options);
-    device.removeEventListener("gattserverdisconnected", onDisconnected);
-    device.addEventListener("gattserverdisconnected", onDisconnected);
-
-    const server = await device.gatt.connect();
-    const service = await server.getPrimaryService(SERVICE_UUID);
-    notifyChar = await service.getCharacteristic(NOTIFY_UUID);
-    writeChar  = await service.getCharacteristic(WRITE_UUID);
-    notifyChar.addEventListener("characteristicvaluechanged", onNotify);
-    await notifyChar.startNotifications();
-
-    // 초기화 순서: 단위(g) → 모드 설정해야 무게 알림이 오기 시작함
-    await sleep(500);
-    await send(commands.unitGrams());
-    await sleep(200);
-    await send(commands.mode());
-    await sleep(100);
-    await send(commands.readBattery());
-
-    setState({ status: "connected", deviceName: device.name || "TIMEMORE", error: "" });
+    const picked = await navigator.bluetooth.requestDevice(options);
+    await attach(picked);
   } catch (err) {
-    try { notifyChar?.removeEventListener("characteristicvaluechanged", onNotify); } catch { /* 이미 끊긴 경우 무시 */ }
-    try { device?.gatt?.connected && device.gatt.disconnect(); } catch { /* 이미 끊긴 경우 무시 */ }
-    writeChar = null;
-    notifyChar = null;
+    cleanupFailed();
     setState({ ...initial, error: friendlyError(err, lang) });
   }
 }
 
+function cleanupFailed() {
+  try { notifyChar?.removeEventListener("characteristicvaluechanged", onNotify); } catch { /* 이미 끊긴 경우 무시 */ }
+  try { device?.gatt?.connected && device.gatt.disconnect(); } catch { /* 이미 끊긴 경우 무시 */ }
+  writeChar = null;
+  notifyChar = null;
+}
+
+function withTimeout(p, ms) {
+  let id;
+  return Promise.race([p, new Promise((_, rej) => { id = setTimeout(() => rej(new Error("timeout")), ms); })])
+    .finally(() => clearTimeout(id));
+}
+
+// 고른(또는 다시 찾은) 기기에 GATT 연결 + 초기화
+async function attach(dev) {
+  device = dev;
+  device.removeEventListener("gattserverdisconnected", onDisconnected);
+  device.addEventListener("gattserverdisconnected", onDisconnected);
+
+  const server = await withTimeout(device.gatt.connect(), 12000);
+  const service = await server.getPrimaryService(SERVICE_UUID);
+  notifyChar = await service.getCharacteristic(NOTIFY_UUID);
+  writeChar  = await service.getCharacteristic(WRITE_UUID);
+  notifyChar.addEventListener("characteristicvaluechanged", onNotify);
+  await notifyChar.startNotifications();
+
+  // 초기화 순서: 단위(g) → 모드 설정해야 무게 알림이 오기 시작함
+  await sleep(500);
+  await send(commands.unitGrams());
+  await sleep(200);
+  await send(commands.mode());
+  await sleep(100);
+  await send(commands.readBattery());
+
+  autoStopped = false;
+  try { localStorage.setItem(LAST_ID_KEY, device.id); } catch { /* 저장소 막힘 */ }
+  setState({ status: "connected", deviceName: device.name || "TIMEMORE", error: "", auto: false });
+}
+
+// ── 자동 연결 ────────────────────────────────────────────────────
+function scheduleAuto(ms) {
+  clearTimeout(autoTimer);
+  if (!canAutoConnect || autoStopped || autoUsers <= 0) return;
+  autoTimer = setTimeout(runAuto, ms);
+}
+
+async function findKnownScale() {
+  const devices = await navigator.bluetooth.getDevices();
+  let lastId = null;
+  try { lastId = localStorage.getItem(LAST_ID_KEY); } catch { /* 저장소 막힘 */ }
+  return devices.find((d) => d.id === lastId) || devices.find((d) => isTimemoreName(d.name || "")) || null;
+}
+
+async function runAuto() {
+  if (autoRunning || autoStopped || autoUsers <= 0 || state.status !== "disconnected") return;
+  autoRunning = true;
+  const gen = ++connectGen;
+  let known = null;
+  try {
+    known = await findKnownScale();
+    if (!known) return; // 아직 한 번도 허락한 저울이 없음 → 버튼으로 첫 연결 필요
+    setState({ status: "connecting", error: "", auto: true });
+    await attach(known);
+  } catch {
+    if (gen === connectGen) {
+      cleanupFailed();
+      setState({ ...initial, deviceName: state.deviceName });
+    }
+  } finally {
+    autoRunning = false;
+    // 저울이 꺼져 있으면 연결이 실패함 → 타이머 화면이 떠 있는 동안 조금 쉬었다 다시
+    if (known && gen === connectGen && state.status === "disconnected") scheduleAuto(4000);
+  }
+}
+
+// 타이머 화면이 뜰 때 호출 → 정리 함수 반환 (useEffect에서 그대로 사용)
+export function enableAutoConnect() {
+  autoUsers += 1;
+  scheduleAuto(300);
+  return () => {
+    autoUsers = Math.max(0, autoUsers - 1);
+    if (autoUsers === 0) clearTimeout(autoTimer);
+  };
+}
+
 export function disconnectScale() {
+  autoStopped = true;
+  clearTimeout(autoTimer);
   try { device?.gatt?.connected && device.gatt.disconnect(); } catch { /* 이미 끊긴 경우 무시 */ }
   onDisconnected();
 }
