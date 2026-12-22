@@ -9,7 +9,7 @@
    ─ infusion: 에스프레소 인퓨전 길이(초) — 0~그 시점을 주황 띠로, 끝에 "추출" 세로선
      (생략하면 curve.infusion 사용 / 비교 곡선의 compare.infusion은 점선 눈금으로)
    ─ curve.setup === "server": 핸드드립 드로다운 모드 (서버에 떨어진 커피 무게) → 표시만 다르게
-     curve.firstDrop(초): 붓기 시작 → 첫 방울 — 그 앞을 회색 띠로, 끝에 "첫 방울" 표시
+     curve.firstDrop(초): 첫 방울 시점 — 드로다운은 그 앞을 회색 띠로, 에스프레소 등은 파란 세로선으로
    ─ recharts 없이 SVG로 직접 그림 (번들 크기 절약)
    ============================================================ */
 import { useState, useRef } from "react";
@@ -51,6 +51,7 @@ export default function ScaleCurveChart({
   const inf = Number(infusion ?? curve?.infusion) || 0;
   const cmpInf = Number(compare?.infusion) || 0;
   const drop = curve?.setup === "server" ? Number(curve?.firstDrop) || 0 : 0;
+  const dropMark = curve?.setup !== "server" && curve?.firstDrop != null ? Number(curve.firstDrop) : null;
   const totalT = Math.max(mainT, cmpT, minDuration, inf + 5, 5);
   const maxW = niceMax(Math.max(...(weights.length ? weights : [0]), ...(cmpW.length ? cmpW : [0]), target || 0));
 
@@ -172,6 +173,15 @@ export default function ScaleCurveChart({
               </text>
             </g>
           )}
+          {dropMark != null && (
+            <g>
+              <line x1={x(dropMark)} x2={x(dropMark)} y1={PAD.t + 14} y2={H - PAD.b} stroke="#2980b9" strokeWidth="1" strokeDasharray="2 2" />
+              <circle cx={x(dropMark)} cy={y(0)} r="2.5" fill="#2980b9" />
+              <text x={x(dropMark) + 3} y={PAD.t + 22} fontSize="8.5" fontFamily={font} fill="#2980b9">
+                {en ? "drop" : "첫 방울"} {dropMark.toFixed(1)}{en ? "s" : "초"}
+              </text>
+            </g>
+          )}
           {cmpInf > 0 && compare && Math.abs(cmpInf - inf) >= 0.5 && (
             <line x1={x(cmpInf)} x2={x(cmpInf)} y1={PAD.t} y2={H - PAD.b} stroke={CMP} strokeWidth="1" strokeDasharray="2 3" />
           )}
@@ -235,8 +245,11 @@ export function CurveDiff({ curve, compare, lang }) {
     { label: en ? "Avg flow" : "평균 유량", a: `${a.avgFlow.toFixed(1)}g/s`, d: a.avgFlow - b.avgFlow, unit: "", digits: 1 },
     { label: en ? "Peak flow" : "최대 유량", a: `${a.peakFlow.toFixed(1)}g/s`, d: a.peakFlow - b.peakFlow, unit: "", digits: 1 },
   ];
+  if (curve?.firstDrop != null && compare?.firstDrop != null && (curve.setup || "") === (compare.setup || "")) {
+    rows.push({ label: en ? "First drop" : "첫 방울", a: `${Number(curve.firstDrop).toFixed(1)}${en ? "s" : "초"}`, d: curve.firstDrop - compare.firstDrop, unit: en ? "s" : "초", digits: 1 });
+  }
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "6px", marginBottom: "12px" }}>
+    <div style={{ display: "grid", gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))`, gap: "6px", marginBottom: "12px" }}>
       {rows.map((r) => {
         const v = Number(r.d.toFixed(r.digits));
         return (

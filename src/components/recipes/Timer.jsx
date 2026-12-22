@@ -14,6 +14,8 @@
      · 자동 종료(각각 따로 켜고 끔, 기본 켬): 추출 중 ① 목표 추출량에 도달하거나 ② 무게가 4초 넘게
        멈추면(utils/scale/pourDetect의 createStallDetector) 종료. ②는 무게가 마지막으로 늘어난
        시점을 추출 끝으로 보고 시간·곡선을 거기까지로 기록
+     · 첫 방울: 시작(영점) 뒤 0.3g을 넘고 1g까지 이어지면 확정 → 0.3g을 처음 넘은 시점(타이머 기준 초)
+       진동으로 잠깐 튄 값은 0.2g 아래로 돌아오면 버림. 곡선에 firstDrop 저장, 그래프에 세로선
      · 곡선에 인퓨전 길이도 저장 { ..., infusion } → 그래프에 인퓨전 구간·추출 시작선 표시
    ─ "AR 카메라로 기록": 같은 타이머를 카메라 화면 위에 겹쳐 녹화 (BrewArCamera)
    ============================================================ */
@@ -131,7 +133,10 @@ export default function Timer({
     if (raw.length > 1) {
       const weights = fillGaps(raw, raw.length - 1);
       setLiveWeights(weights);
-      onCurveChange?.({ device: getScaleState().deviceName || "TIMEMORE", interval: CURVE_STEP, weights, infusion });
+      onCurveChange?.({
+        device: getScaleState().deviceName || "TIMEMORE", interval: CURVE_STEP, weights, infusion,
+        ...(firstDropRef.current != null ? { firstDrop: firstDropRef.current } : {}),
+      });
     }
   };
   useEffect(() => () => { clearTimeout(settleRef.current); stopSampling(); }, []);
@@ -139,6 +144,33 @@ export default function Timer({
   const running = phase === "infusing" || phase === "extracting";
 
   const stopRef = useRef(null);
+  // ── 첫 방울 ────────────────────────────────────────────────────
+  const startMsRef = useRef(0);          // 타이머 0초의 실제 시각
+  const tareReadyRef = useRef(Infinity); // 영점이 끝난 뒤부터만 판단
+  const firstDropRef = useRef(null);
+  const [firstDrop, setFirstDrop] = useState(null); // 초 (소수 1자리)
+  useEffect(() => {
+    if (!running || !scaleOn) return;
+    firstDropRef.current = null; // 새 추출 시작 (running이 true로 바뀔 때만 다시 실행됨)
+    let crossAt = null;
+    let prevG = 0;
+    let lastAt = 0;
+    return subscribeScale(() => {
+      const sc = getScaleState();
+      if (firstDropRef.current != null || sc.status !== "connected" || sc.grams == null || sc.updatedAt === lastAt) return;
+      lastAt = sc.updatedAt;
+      if (sc.updatedAt < tareReadyRef.current) return;
+      const g = sc.grams;
+      if (g < 0.2) crossAt = null;                     // 진동으로 튄 값 → 다시 대기
+      else if (g >= 0.3 && crossAt == null) crossAt = sc.updatedAt;
+      if (crossAt != null && g >= 1 && prevG >= 0.8) {
+        const sec = Math.max(0, Math.round((crossAt - startMsRef.current) / 100) / 10);
+        firstDropRef.current = sec;
+        setFirstDrop(sec);
+      }
+      prevG = g;
+    });
+  }, [running, scaleOn]);
   // 목표 추출량 도달 알림 + 자동 종료 (저울 무게 알림을 직접 구독)
   useEffect(() => {
     if (!running || !scaleOn) return;
@@ -184,6 +216,8 @@ export default function Timer({
   // ── 인퓨전 시작 ───────────────────────────────────────────────
   const startInfusion = useCallback(() => {
     clearTimer();
+    startMsRef.current = Date.now();
+    setFirstDrop(null);
     setPlan({ infusion: planInf, total: planTotal });
     setPhase(planInf > 0 ? "infusing" : "extracting"); // 예정 인퓨전이 0초면 바로 추출
     if (planInf > 0) {
@@ -201,7 +235,8 @@ export default function Timer({
     setTarget(parseFloat(targetYield) || 0);
     setLiveWeights([]);
     if (getScaleState().status === "connected") {
-      tareScale().then(() => { scaleTimerStart(); startSampling(); });
+      tareReadyRef.current = Infinity;
+      tareScale().then(() => { tareReadyRef.current = Date.now() + 300; scaleTimerStart(); startSampling(); });
     }
     intervalRef.current = setInterval(tick, 1000);
   }, [clearTimer, targetYield, planInf, planTotal]); // eslint-disable-line react-hooks/exhaustive-deps -- startSampling은 ref·setState만 사용
@@ -269,6 +304,7 @@ export default function Timer({
     setSettling(false);
     setYieldG(null);
     setStopReason(null);
+    setFirstDrop(null);
     stopSampling();
     curveRef.current = [];
     setLiveWeights([]);
@@ -395,7 +431,7 @@ export default function Timer({
         <ScalePanel lang={lang} />
         {scaleOn && (phase !== "idle" || referenceCurve) && (
           <ScaleCurveChart
-            curve={{ interval: CURVE_STEP, weights: phase === "idle" ? [] : liveWeights }}
+            curve={{ interval: CURVE_STEP, weights: phase === "idle" ? [] : liveWeights, firstDrop: phase === "idle" ? null : firstDrop }}
             compare={referenceCurve || null}
             live={running || settling}
             target={running ? target : parseFloat(targetYield) || 0}
@@ -458,6 +494,7 @@ export default function Timer({
                 {lang === "en"
                   ? `Infusion ${fmt(infusionSecs)}s + Extraction ${fmt(extractionSecs)}s`
                   : `인퓨전 ${fmt(infusionSecs)}초 + 추출 ${fmt(extractionSecs)}초`}
+                {firstDrop != null && (lang === "en" ? ` · first drop ${firstDrop}s` : ` · 첫 방울 ${firstDrop}초`)}
               </div>
               <div style={{ fontSize: "2rem", fontFamily: "'DM Sans', sans-serif", fontWeight: 700, color: "var(--espresso)" }}>
                 {fmt(totalSecs)}
@@ -491,6 +528,13 @@ export default function Timer({
                   {lang === "en"
                     ? `Extraction starts in ${Math.max(0, plan.infusion - elapsed)}s`
                     : `${Math.max(0, plan.infusion - elapsed)}초 뒤 추출로 넘어가요`}
+                </div>
+              )}
+              {scaleOn && (
+                <div style={{ fontSize: "0.66rem", marginTop: "2px", fontFamily: "'DM Sans', sans-serif", fontWeight: 600, color: firstDrop != null ? "#2980b9" : "var(--muted)" }}>
+                  {firstDrop != null
+                    ? (lang === "en" ? `First drop at ${firstDrop}s` : `첫 방울 ${firstDrop}초`)
+                    : (lang === "en" ? "Waiting for the first drop…" : "첫 방울 기다리는 중…")}
                 </div>
               )}
               {phase === "extracting" && (
