@@ -37,7 +37,7 @@ import { CoffeeBeanIcon, BrandInput, TagInput, FlavorRadar } from "../ui";
 import Timer from "../recipes/Timer";
 import HandDripTimer from "../recipes/HandDripTimer";
 import PourScaler from "../recipes/PourScaler";
-import { FAMOUS_RECIPES, BREWER_GROUPS, famousToPreset } from "../../constants/famousRecipes";
+import { FAMOUS_RECIPES, BREWER_GROUPS, famousToPreset, espressoFields } from "../../constants/famousRecipes";
 
 // ── OpenWeatherMap API ───────────────────────────────────────────
 const OWM_KEY    = import.meta.env.VITE_OWM_KEY;
@@ -1235,9 +1235,17 @@ export default function RecipeModal({
                 return (
                   <button key={r.id} type="button"
                     onClick={() => {
+                      if (r.kind === "espresso") {
+                        // 숫자만 채움 — 머신·그라인더·원두는 사용자가 쓰는 그대로 (다시 누르면 선택 표시만 해제)
+                        if (active) { setActiveFamousId(null); return; }
+                        const m = COFFEE_MENUS.find((x) => x.id === "espresso");
+                        if (m && selectedMenu !== "espresso") selectMenu(m);
+                        setForm((f) => ({ ...f, ...espressoFields(r) }));
+                        setActiveFamousId(r.id); setActivePresetId(null); setActiveRecentId(null);
+                        return;
+                      }
                       if (active) { clearPreset(); setActiveFamousId(null); return; }
                       applyPreset(famousToPreset(r));
-                      if (r.kind === "espresso") setMachineLocked(false); // 브랜드만 채우고 모델은 직접 고르게
                       setActiveFamousId(r.id); setActivePresetId(null); setActiveRecentId(null);
                     }}
                     style={{ flex:"0 0 auto", maxWidth:"260px", minHeight:"52px", padding:"8px 12px", borderRadius:"10px", textAlign:"left", cursor:"pointer",
