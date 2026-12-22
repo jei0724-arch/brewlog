@@ -1213,7 +1213,7 @@ export default function RecipeModal({
           {!isEdit && (
           <div style={{ gridColumn:"1 / -1", marginBottom:"14px", minWidth:0 }}>
             <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--muted)", fontWeight:600, marginBottom:"8px" }}>
-              {lang === "en" ? "Start from a famous recipe (hand drip)" : "유명 레시피로 시작 (핸드드립)"}
+              {lang === "en" ? "Start from a published recipe" : "알려진 레시피로 시작"}
             </div>
             <div style={{ display:"flex", gap:"8px", overflowX:"auto", paddingBottom:"2px", scrollbarWidth:"none" }}>
               {FAMOUS_RECIPES.map((r) => {
@@ -1225,7 +1225,7 @@ export default function RecipeModal({
                       applyPreset(famousToPreset(r));
                       setActiveFamousId(r.id); setActivePresetId(null); setActiveRecentId(null);
                     }}
-                    style={{ flex:"0 0 auto", maxWidth:"220px", minHeight:"52px", padding:"8px 12px", borderRadius:"10px", textAlign:"left", cursor:"pointer",
+                    style={{ flex:"0 0 auto", maxWidth:"260px", minHeight:"52px", padding:"8px 12px", borderRadius:"10px", textAlign:"left", cursor:"pointer",
                       border:`1px solid ${active ? "var(--espresso)" : "var(--steam)"}`,
                       background: active ? "var(--espresso)" : "var(--foam)",
                       color: active ? "var(--cream)" : "var(--espresso)", fontFamily:"'DM Sans',sans-serif", transition:"all 0.15s" }}>
@@ -1233,7 +1233,7 @@ export default function RecipeModal({
                       {r.author} · {lang === "en" ? r.name.en : r.name.ko}
                     </div>
                     <div style={{ fontSize:"0.7rem", opacity:0.7, whiteSpace:"nowrap", marginTop:"2px" }}>
-                      {r.dripper} · {r.gram}g → {r.water}g · {r.temp}°C
+                      {r.dripper} · {r.gram}g{r.water ? ` → ${r.water}g` : ""} · {r.temp}°C
                     </div>
                   </button>
                 );

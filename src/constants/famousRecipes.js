@@ -4,6 +4,9 @@
    ─ 쓰는 곳: components/modals/RecipeModal.jsx — applyPreset으로 폼을 채움
    ─ 숫자(원두·물·온도·시간·단계 물량)만 원작자 공개 레시피 기준, 설명은 브루로그가 직접 씀
      (다른 앱·사이트의 레시피 모음을 복사하지 않음 — 원작자 이름을 꼭 함께 표시)
+   ─ 출처: Hoffmann·Kasuya·Rao는 각자 공개한 레시피, Onyx는 onyxcoffeelab.com/pages/brew-guides
+     (원두별 가이드 — 이름에 어떤 원두용인지 표시, 온도는 °F → °C 환산), AeroPress는 aeropress.com/pages/how-to-use
+     (물은 g이 아니라 챔버 눈금으로만 나와 물량은 비워 둠, 붓기·누르기 시간은 대략값)
    ─ pourStages 형식은 폼과 같음: time = 그 단계 길이(초), amount = 누적 물량(g, 문자열)
    ============================================================ */
 const st = (time, amount, label, desc) => ({ time: String(time), amount: String(amount), label, desc });
@@ -51,6 +54,77 @@ export const FAMOUS_RECIPES = [
       st(142, 510, "드로다운", "살짝 저은 뒤 한 번 돌리고 다 빠질 때까지 (4:15 전후)"),
     ],
   },
+  {
+    id: "onyx-kalita-monarch",
+    author: "Onyx Coffee Lab",
+    name: { ko: "칼리타 웨이브 6회 붓기 (Monarch용)", en: "Kalita Wave six pours (for Monarch)" },
+    dripper: "Kalita Wave 185",
+    gram: 25, water: 400, temp: 93,
+    grind: { ko: "600µm (중간)", en: "600µm (medium)" },
+    stages: [
+      st(30, 50, "뜸", "50g"),
+      st(15, 160, "2차 붓기", "0:30부터 160g까지 — 넉넉하게 원을 그리며"),
+      st(20, 220, "3차 붓기", "0:45부터 220g까지"),
+      st(25, 280, "4차 붓기", "1:05부터 280g까지"),
+      st(30, 340, "5차 붓기", "1:30부터 340g까지"),
+      st(90, 400, "6차 붓기 → 드로다운", "2:00부터 400g까지 붓고 3:30쯤 다 빠짐"),
+    ],
+  },
+  {
+    id: "onyx-kalita-southern",
+    author: "Onyx Coffee Lab",
+    name: { ko: "칼리타 웨이브 1:12 (Southern Weather용)", en: "Kalita Wave 1:12 (for Southern Weather)" },
+    dripper: "Kalita Wave 185",
+    gram: 25, water: 300, temp: 93,
+    grind: { ko: "650µm (중간)", en: "650µm (medium)" },
+    stages: [
+      st(30, 40, "뜸", "40g"),
+      st(20, 120, "2차 붓기", "0:30부터 120g까지 — 가운데로"),
+      st(20, 180, "3차 붓기", "0:50부터 180g까지 — 원을 그리며"),
+      st(20, 240, "4차 붓기", "1:10부터 240g까지"),
+      st(60, 300, "5차 붓기 → 드로다운", "1:30부터 300g까지 붓고 2:30쯤 다 빠짐"),
+    ],
+  },
+  {
+    id: "onyx-cone-tropical",
+    author: "Onyx Coffee Lab",
+    name: { ko: "원뿔 드리퍼 3회 붓기 (Tropical Weather용)", en: "Cone dripper three pours (for Tropical Weather)" },
+    dripper: "Origami / Hario V60",
+    gram: 15, water: 250, temp: 93,
+    grind: { ko: "530µm (중간보다 가늘게)", en: "530µm (medium-fine)" },
+    stages: [
+      st(30, 50, "뜸", "50g"),
+      st(60, 150, "2차 붓기", "0:30부터 150g까지 — 가운데로"),
+      st(90, 250, "3차 붓기 → 드로다운", "1:30부터 250g까지 원을 그리며, 3:00쯤 다 빠짐"),
+    ],
+  },
+  {
+    id: "onyx-french-press",
+    author: "Onyx Coffee Lab",
+    name: { ko: "프렌치프레스 (Eclipse용)", en: "French press (for Eclipse)" },
+    dripper: "French Press",
+    gram: 25, water: 400, temp: 96,
+    grind: { ko: "800µm (굵게)", en: "800µm (coarse)" },
+    stages: [
+      st(30, 400, "붓기", "원두를 먼저 넣고 400g을 원을 그리며 부음"),
+      st(60, 400, "젓기", "0:30에 저음"),
+      st(60, 400, "한 번 더 젓기", "1:30에 저음 — 2:30에 천천히 눌러 마무리"),
+    ],
+  },
+  {
+    id: "aeropress-official",
+    author: "AeroPress",
+    name: { ko: "공식 레시피", en: "Official recipe" },
+    dripper: "AeroPress",
+    gram: 17, water: null, temp: 85,
+    grind: { ko: "중간", en: "Medium" },
+    stages: [
+      st(10, "", "붓기", "챔버 4번 눈금까지 (원두 16~18g)"),
+      st(3, "", "젓기", "3초 저음"),
+      st(60, "", "기다리기", "플런저를 끼우고 1분"),
+      st(30, "", "누르기", "천천히 끝까지 누름 (시간은 대략)"),
+    ],
+  },
 ];
 
 // 폼의 applyPreset에 넘길 값으로 변환
@@ -62,7 +136,7 @@ export function famousToPreset(r) {
     equipType: "handdrip",
     handDripName: r.dripper,
     gram: String(r.gram),
-    espressoMl: String(r.water),
+    espressoMl: r.water ? String(r.water) : "",
     waterTemp: String(r.temp),
     seconds: String(total),
     infusionSeconds: "0",
