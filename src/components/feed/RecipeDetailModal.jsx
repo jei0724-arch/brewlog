@@ -459,7 +459,7 @@ export default function RecipeDetailModal({
           );
         })()}
 
-        {recipe.diluteMl && <div className="card-dilution">{lang==="en"?(recipe.diluteType==="물"?"Water":recipe.diluteType==="우유"?"Milk":recipe.diluteType):recipe.diluteType} {recipe.diluteMl}ml {t.dilution}</div>}
+        {parseFloat(recipe.diluteMl) > 0 && <div className="card-dilution">{lang==="en"?(recipe.diluteType==="물"?"Water":recipe.diluteType==="우유"?"Milk":recipe.diluteType):recipe.diluteType} {recipe.diluteMl}ml {t.dilution}</div>}
 
         {/* 별점 */}
         {recipe.rating>0 && (

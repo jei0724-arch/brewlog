@@ -13,7 +13,7 @@ import { useState, useEffect, useLayoutEffect, useRef } from "react";
 
 const STEPS = [
   { key: "welcome", target: null, auto: null,
-    title: { ko: "브루로그에 오신 걸 환영해요 ☕", en: "Welcome to Brewlog Note ☕" },
+    title: { ko: "브루로그에 오신 걸 환영해요", en: "Welcome to Brewlog Note" },
     desc: { ko: "직접 따라 하면서 배워봐요. 화면의 버튼을 실제로 눌러가며 장비 등록 → 원두 등록 → 첫 레시피 기록까지 안내해드릴게요.",
             en: "Let's learn by doing. We'll guide you through registering equipment, adding beans, and logging your first recipe — using the real buttons." } },
 
@@ -53,11 +53,6 @@ const STEPS = [
     desc: { ko: "메뉴 선택 → 등록해둔 원두/장비 자동 불러오기 확인 → 원두량(g) → 추출시간(타이머 사용 가능) → 추출량(ml) 순서로 입력해보세요. 다 채웠으면 아래 \"다음\"을 눌러주세요.",
             en: "Fill in menu → check your saved bean/equipment auto-fill → dose(g) → time (use the built-in timer) → yield(ml). Tap \"Next\" below once done." } },
 
-  { key: "ai-tip", target: "ai-tip-card", auto: null,
-    title: { ko: "AI가 오늘 날씨·원두 기준으로 팁을 줘요", en: "AI gives tips based on today's weather & your beans" },
-    desc: { ko: "새 레시피를 작성할 때마다 오늘 날씨와 최근 기록을 바탕으로 AI가 추출 파라미터 팁을 자동으로 보여줘요. 등록해둔 원두 정보가 있으면 그 원두에 맞춘 조언도 함께 나와요. (하루 5회까지 새로고침 가능)",
-            en: "Every time you write a new recipe, AI shows extraction tips based on today's weather and your recent recipes — and it factors in your registered bean info too. (Refreshable up to 5 times a day.)" } },
-
   { key: "recipe-preset", target: "preset-save-btn", auto: null,
     title: { ko: "프리셋으로 저장해두면 편해요", en: "Save it as a preset" },
     desc: { ko: "자주 쓰는 설정이면 여기서 \"프리셋으로 저장\"을 눌러보세요. 다음에 레시피 쓸 때 한 번에 불러올 수 있어요. (선택사항 — 안 눌러도 다음으로 넘어가도 돼요)",
@@ -73,9 +68,9 @@ const STEPS = [
             en: "Here you can change your default equipment, manage recipe presets, switch currency (KRW/USD), export/import recipes to Excel, change your password, and replay this tutorial anytime." } },
 
   { key: "done", target: null, auto: null,
-    title: { ko: "완성! 첫 레시피를 기록했어요 🎉", en: "Done! You logged your first recipe 🎉" },
-    desc: { ko: "이제 브루로그의 핵심 기능을 다 알게 되셨어요. 궁금한 게 생기면 MY 설정 → \"튜토리얼 다시보기\"로 언제든 다시 볼 수 있어요.",
-            en: "You now know the core features of Brewlog Note. You can always replay this from My Settings → \"Replay Tutorial\"." } },
+    title: { ko: "첫 레시피를 기록했어요", en: "You logged your first recipe" },
+    desc: { ko: "다음부터는 기록하기를 누르면 방금 쓴 레시피를 한 번에 불러올 수 있어요. 튜토리얼은 MY → \"튜토리얼 다시보기\"에서 다시 볼 수 있어요.",
+            en: "Next time you tap Record, you can load this recipe in one tap. Replay this tour anytime from MY → \"Replay Tutorial\"." } },
 ];
 
 function getRect(target) {

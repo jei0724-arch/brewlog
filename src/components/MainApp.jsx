@@ -713,7 +713,7 @@ Response format (JSON only): {"tip":"tip in 3 sentences","recipeTitle":"recommen
             </div>
 
             {/* 두 번째 행: 검색/필터/추가 — 모든 탭(beans/equip/wiki/all) 공통 영역 */}
-            <div style={{ borderTop:"1px solid var(--divider)", marginTop:"10px", paddingTop:"10px", maxWidth:"900px", margin:"10px auto 0" }}>
+            <div style={{ borderTop:"1px solid var(--divider)", paddingTop:"10px", width:"100%", boxSizing:"border-box", marginTop:"10px" }}>
               {feedTab==="beans" ? (
                 <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:"8px" }}>
                   <div style={{ display:"flex", gap:"5px", flexWrap:"nowrap", overflowX:"auto", WebkitOverflowScrolling:"touch", scrollbarWidth:"none" }}>
@@ -834,66 +834,56 @@ Response format (JSON only): {"tip":"tip in 3 sentences","recipeTitle":"recommen
 
         <div className="divider" style={{ marginBottom:"1.5rem" }}/>
 
-        {/* Gemini AI 카드 */}
+        {/* 오늘의 추천 카드 (최근 내 기록 기반) */}
         {feedTab==="all" && !myRecipesOnly && !showRanking && !filterAuthor && user && (() => {
+          const card = { background:"var(--foam)", border:"1px solid var(--steam)", borderRadius:14, padding:"16px", marginBottom:16 };
+          const label = { fontFamily:"'DM Sans',sans-serif", fontSize:"0.78rem", fontWeight:600, color:"var(--espresso)" };
           if (geminiLoading) return (
-            <div style={{ background:"linear-gradient(135deg,#1A1A1A 0%,#2C1A0E 100%)", borderRadius:14, padding:"18px 16px", marginBottom:16, position:"relative", overflow:"hidden" }}>
-              <div style={{ width:"90%", height:10, borderRadius:6, background:"rgba(255,255,255,0.08)", marginBottom:8 }}/>
-              <div style={{ width:"75%", height:10, borderRadius:6, background:"rgba(255,255,255,0.06)", marginBottom:16 }}/>
-              <div style={{ display:"flex", gap:8 }}>
-                {[1,2,3].map(i=><div key={i} style={{ flex:1, height:48, borderRadius:10, background:"rgba(255,255,255,0.07)" }}/>)}
-              </div>
+            <div style={card} aria-busy="true">
+              <div style={{ ...label, marginBottom:12 }}>{lang==="ko"?"오늘의 추천":"Today's pick"}</div>
+              <div style={{ width:"90%", height:10, borderRadius:6, background:"var(--steam)", marginBottom:8 }}/>
+              <div style={{ width:"70%", height:10, borderRadius:6, background:"var(--steam)", opacity:0.7 }}/>
             </div>
           );
           if (geminiError) return (
-            <div style={{ background:"var(--espresso)", borderRadius:14, padding:"16px 18px", marginBottom:16, display:"flex", alignItems:"center", justifyContent:"space-between", gap:12 }}>
-              <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.75rem", color:"rgba(255,255,255,0.65)" }}>
-                {lang==="ko"?"레시피를 분석 중입니다. 잠시 후 다시 시도해 주세요.":"Analyzing your recipes. Please retry in a moment."}
+            <div style={{ ...card, display:"flex", alignItems:"center", justifyContent:"space-between", gap:12 }}>
+              <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.78rem", color:"var(--muted)" }}>
+                {lang==="ko"?"오늘의 추천을 불러오지 못했어요.":"Couldn't load today's pick."}
               </div>
               <button onClick={()=>{ geminiCalledRef.current=false; setGeminiError(false); fetchGeminiAdvice(); }}
-                style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--latte)", background:"rgba(176,125,84,0.15)", border:"1px solid rgba(176,125,84,0.3)", borderRadius:8, padding:"6px 12px", cursor:"pointer", fontWeight:600, flexShrink:0 }}>
+                style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.75rem", color:"var(--espresso)", background:"none", border:"1px solid var(--steam)", borderRadius:8, minHeight:36, padding:"6px 12px", cursor:"pointer", fontWeight:600, flexShrink:0 }}>
                 {lang==="ko"?"다시 시도":"Retry"}
               </button>
             </div>
           );
           if (!geminiAdvice) return null;
           return (
-            <div style={{ background:"linear-gradient(135deg,#1A1A1A 0%,#2C1A0E 100%)", borderRadius:14, padding:"18px 16px", marginBottom:16, position:"relative", overflow:"hidden" }}>
-              <div style={{ position:"absolute", right:-20, top:-20, width:90, height:90, borderRadius:"50%", background:"rgba(176,125,84,0.15)", pointerEvents:"none" }}/>
-              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:12 }}>
-                <div style={{ display:"flex", alignItems:"center", gap:7 }}>
-                  <div style={{ width:22, height:22, borderRadius:"50%", background:"var(--latte)", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z" fill="white"/></svg>
-                  </div>
-                  <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.65rem", fontWeight:700, letterSpacing:"0.12em", textTransform:"uppercase", color:"var(--latte)" }}>
-                    {lang==="ko"?"AI 바리스타 · 오늘의 추천":"AI Barista · Today's Pick"}
-                  </span>
-                </div>
+            <div style={card}>
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:10 }}>
+                <span style={label}>{lang==="ko"?"오늘의 추천":"Today's pick"}</span>
                 <button onClick={()=>{ geminiCalledRef.current=false; setGeminiAdvice(null); fetchGeminiAdvice(); }}
-                  style={{ background:"rgba(255,255,255,0.08)", border:"none", borderRadius:8, padding:"4px 8px", cursor:"pointer", color:"rgba(255,255,255,0.5)", fontFamily:"'DM Sans',sans-serif", fontSize:"0.65rem", display:"flex", alignItems:"center", gap:4 }}>
-                  {lang==="ko"?"새로고침":"Refresh"}
+                  style={{ background:"none", border:"none", minHeight:32, padding:"4px 0 4px 8px", cursor:"pointer", color:"var(--muted)", fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem" }}>
+                  {lang==="ko"?"다른 추천":"Another"}
                 </button>
               </div>
-              <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.8rem", color:"rgba(255,255,255,0.82)", lineHeight:1.6, marginBottom:14 }}>{geminiAdvice.tip}</div>
-              <div style={{ background:"rgba(255,255,255,0.06)", border:"1px solid rgba(176,125,84,0.25)", borderRadius:10, padding:"12px 14px", marginBottom:12 }}>
-                <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.6rem", fontWeight:700, letterSpacing:"0.1em", textTransform:"uppercase", color:"rgba(176,125,84,0.9)", marginBottom:5 }}>
-                  {lang==="ko"?"오늘 시도해볼 레시피":"Recipe to Try Today"}
+              <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.82rem", color:"var(--espresso)", lineHeight:1.65, marginBottom:14 }}>{geminiAdvice.tip}</div>
+              <div style={{ borderTop:"1px solid var(--divider)", paddingTop:12, display:"flex", alignItems:"flex-end", justifyContent:"space-between", gap:12, flexWrap:"wrap" }}>
+                <div style={{ minWidth:0, flex:"1 1 200px" }}>
+                  <div style={{ fontFamily:"'Playfair Display',serif", fontSize:"0.98rem", fontWeight:700, color:"var(--espresso)", marginBottom:4 }}>{geminiAdvice.recipeTitle}</div>
+                  <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.75rem", color:"var(--muted)", lineHeight:1.5 }}>{geminiAdvice.recipeDesc}</div>
                 </div>
-                <div style={{ fontFamily:"'Playfair Display',serif", fontSize:"0.92rem", fontWeight:700, color:"#fff", marginBottom:5 }}>{geminiAdvice.recipeTitle}</div>
-                <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.75rem", color:"rgba(255,255,255,0.6)", lineHeight:1.5 }}>{geminiAdvice.recipeDesc}</div>
-              </div>
-              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:8 }}>
-                {[
-                  { label:lang==="ko"?"원두량":"Dose",    value:geminiAdvice.gram,    unit:"g" },
-                  { label:lang==="ko"?"물 온도":"Temp",   value:geminiAdvice.temp,    unit:"°C" },
-                  { label:lang==="ko"?"추출 시간":"Time", value:geminiAdvice.seconds, unit:"s" },
-                ].map(({label,value,unit})=>(
-                  <div key={label} style={{ background:"rgba(255,255,255,0.07)", borderRadius:10, padding:"10px 8px", textAlign:"center" }}>
-                    <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.6rem", color:"rgba(255,255,255,0.4)", textTransform:"uppercase", letterSpacing:"0.08em", marginBottom:4 }}>{label}</div>
-                    <div style={{ fontFamily:"'Playfair Display',serif", fontSize:"1.1rem", fontWeight:700, color:"var(--latte)", lineHeight:1 }}>{value}</div>
-                    <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.65rem", color:"rgba(255,255,255,0.35)", marginTop:2 }}>{unit}</div>
-                  </div>
-                ))}
+                <div style={{ display:"flex", gap:14, fontFamily:"'DM Sans',sans-serif" }}>
+                  {[
+                    { label:lang==="ko"?"원두":"Dose",  value:geminiAdvice.gram,    unit:"g" },
+                    { label:lang==="ko"?"물온도":"Temp", value:geminiAdvice.temp,    unit:"°C" },
+                    { label:lang==="ko"?"시간":"Time",   value:geminiAdvice.seconds, unit:"s" },
+                  ].map(({label:l,value,unit})=>(
+                    <div key={l} style={{ textAlign:"right" }}>
+                      <div style={{ fontSize:"0.95rem", fontWeight:700, color:"var(--espresso)" }}>{value}<span style={{ fontSize:"0.7rem", fontWeight:500, color:"var(--muted)", marginLeft:1 }}>{unit}</span></div>
+                      <div style={{ fontSize:"0.66rem", color:"var(--muted)" }}>{l}</div>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           );
@@ -926,7 +916,7 @@ Response format (JSON only): {"tip":"tip in 3 sentences","recipeTitle":"recommen
               <div className="best-title" style={{ margin:0 }}>{t.bestTitle}</div>
               <div style={{ display:"flex", gap:"4px" }}>
                 {PERIODS.map(p=>(
-                  <button key={p.key} onClick={()=>setBestPeriod(p.key)}
+                  <button key={p.key} className="best-period-btn" onClick={()=>setBestPeriod(p.key)}
                     style={{ padding:"0 12px", height:"28px", borderRadius:"8px", border:"1px solid var(--steam)", fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", cursor:"pointer", transition:"all 0.2s",
                       background: bestPeriod===p.key?"var(--espresso)":"var(--foam)",
                       color:      bestPeriod===p.key?"var(--cream)":"var(--muted)",

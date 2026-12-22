@@ -642,11 +642,79 @@ export default function RecipeModal({
     setTimeout(() => { applyingPresetRef.current = false; }, 300);
   };
 
+  // ── 최근 기록 불러오기 — 지난번 레시피를 그대로 채우고 값만 조금 고치면 되게 ──
+  const recentRecipes = (() => {
+    if (isEdit || isCopy || !user?.uid) return [];
+    const mine = recipes
+      .filter((r) => r.uid === user.uid && r.menuId)
+      .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    const seen = new Set();
+    const out = [];
+    for (const r of mine) {
+      const key = `${r.menuId}|${(r.bean || "").trim()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(r);
+      if (out.length === 3) break;
+    }
+    return out;
+  })();
+  const [activeRecentId, setActiveRecentId] = useState(null);
+
+  const applyRecentRecipe = (r) => {
+    applyPreset({
+      menuId:          r.menuId,
+      linkedBeanId:    null,
+      equipType:       r.machineType === "handdrip" ? "handdrip" : "machine",
+      handDripName:    r.machineType === "handdrip" ? (r.machine || "") : "",
+      machineType:     r.machineType,
+      machineBrand:    r.machineBrand || "",
+      machineModel:    r.machineModel || "",
+      grinderBrand:    r.grinderBrand || "",
+      grinderModel:    r.grinderModel || "",
+      isIced:          !!r.isIced,
+      gram:            r.gram ?? "",
+      seconds:         r.seconds ?? "",
+      infusionSeconds: r.infusionSeconds ?? "0",
+      espressoMl:      r.espressoMl ?? "",
+      waterTemp:       r.waterTemp ?? "",
+      waterType:       r.waterType ?? "",
+      waterBrand:      r.waterBrand ?? "",
+      grindSize:       r.grindSize ?? "",
+      basketBrand:     r.basketBrand ?? "",
+      basketSize:      r.basketSize ?? "double",
+      basketCapacity:  r.basketCapacity ?? "",
+      diluteMl:        r.diluteMl ?? "",
+      diluteType:      r.diluteType ?? "물",
+      syrup:           r.syrup ?? "",
+      brewPressureBar: r.brewPressureBar ?? "",
+      continuousMemo:  "",
+      pourStages:      r.pourStages ?? [],
+    });
+    // 같은 원두가 내 원두 목록에 있으면 연결, 없으면 이름만 채움
+    const bean = myBeans.find((b) => b.name === r.bean);
+    if (bean) setLinkedBeanId(bean.id);
+    setForm((f) => ({
+      ...f,
+      company:   r.company   || "",
+      bean:      r.bean      || "",
+      roastDate: r.roastDate || "",
+    }));
+    setErrors({});
+    setActivePresetId(null);
+    setActiveRecentId(r.id);
+  };
+
   // ── AI 레시피 가져오기 (인스타 캡션/블로그 텍스트 → 폼 자동 채움) ──
   const [aiImportText,  setAiImportText]  = useState("");
   const [aiImporting,   setAiImporting]   = useState(false);
   const [aiImportError, setAiImportError] = useState("");
   const [aiImportOk,    setAiImportOk]    = useState(false);
+  const [showAiImport,  setShowAiImport]  = useState(false);
+  const [showMore, setShowMore] = useState(() => !!editTarget && !!(
+    editTarget.brewPressureBar || editTarget.tds || editTarget.continuousMemo ||
+    (editTarget.recipeSteps || []).length || (editTarget.tags || []).length || editTarget.igUrl
+  ));
 
   const handleAiImport = async () => {
     if (!aiImportText.trim() || aiImporting) return;
@@ -761,21 +829,6 @@ export default function RecipeModal({
   const modalRef = useRef(null);
   const scrollBodyRef = useRef(null);
 
-  // 스크롤 진행률 — 폼을 얼마나 내려봤는지 (상단 고정 진행바에 사용)
-  // 헤더/본문 분리 구조라 실제 스크롤은 modal-scroll-body(scrollBodyRef)에서 일어남
-  const [scrollPct, setScrollPct] = useState(0);
-  useEffect(() => {
-    const el = scrollBodyRef.current;
-    if (!el) return;
-    const onScroll = () => {
-      const max = el.scrollHeight - el.clientHeight;
-      setScrollPct(max > 0 ? Math.min(100, Math.round((el.scrollTop / max) * 100)) : 0);
-    };
-    onScroll();
-    el.addEventListener("scroll", onScroll);
-    return () => { el.removeEventListener("scroll", onScroll); };
-  }, []);
-
   const scrollToError = (errorKeys) => {
     const priority = ["menu","company","bean","gram","seconds","espressoMl"];
     const first    = priority.find((k) => errorKeys.includes(k));
@@ -787,7 +840,6 @@ export default function RecipeModal({
   const save = async () => {
     const newErrors = {};
     if (!selectedMenu)  newErrors.menu       = true;
-    if (!form.company)  newErrors.company    = true;
     if (!form.bean)     newErrors.bean       = true;
     if (!form.gram)     newErrors.gram       = true;
     if (!form.seconds)  newErrors.seconds    = true;
@@ -1005,15 +1057,17 @@ export default function RecipeModal({
     >
       <div className="modal modal--framed" ref={modalRef}>
         <div className="modal-sticky-header">
-          <h2 style={{ marginBottom:"10px" }}>
-            {isEdit
-              ? t.editTitle
-              : isCopy
-              ? "레시피 복사하기"
-              : t.recordTitle}
-          </h2>
+          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:"12px", marginBottom:"10px" }}>
+            <h2 style={{ margin:0 }}>
+              {isEdit ? t.editTitle : isCopy ? (lang === "en" ? "Copy Recipe" : "레시피 복사하기") : t.recordTitle}
+            </h2>
+            <button type="button" onClick={onClose} aria-label={lang === "en" ? "Close" : "닫기"}
+              style={{ width:"44px", height:"44px", marginRight:"-10px", border:"none", background:"none", cursor:"pointer", color:"var(--muted)", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
+              <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+            </button>
+          </div>
 
-          {/* 진행 상태 바 — 스크롤한 만큼 채워짐 (지금 폼의 어디쯤 와있는지) */}
+          {/* 필수 항목 진행 상태 */}
           {(() => {
             const requiredChecks = [
               !!selectedMenu,
@@ -1024,74 +1078,23 @@ export default function RecipeModal({
             ];
             const done = requiredChecks.filter(Boolean).length;
             const total = requiredChecks.length;
+            const pct = Math.round((done / total) * 100);
+            const complete = done === total;
             return (
-              <div style={{ marginBottom:"14px" }}>
+              <div>
                 <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:"6px" }}>
-                  <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.68rem", fontWeight:700, color:"var(--muted)", letterSpacing:"0.05em", textTransform:"uppercase" }}>
-                    {lang === "en" ? `Required ${done}/${total}` : `필수 항목 ${done}/${total}`}
-                  </span>
-                  <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", fontWeight:600, color: scrollPct === 100 ? "#27ae60" : "var(--latte)" }}>
-                    {scrollPct}%
+                  <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", fontWeight:600, color:"var(--muted)" }}>
+                    {complete
+                      ? (lang === "en" ? "Ready to save" : "저장할 수 있어요")
+                      : (lang === "en" ? `Required ${done}/${total}` : `필수 항목 ${done}/${total}`)}
                   </span>
                 </div>
-                <div style={{ height:"5px", borderRadius:"3px", background:"var(--steam)", overflow:"hidden" }}>
-                  <div style={{ width:`${scrollPct}%`, height:"100%", background: scrollPct === 100 ? "#27ae60" : "var(--latte)", transition:"width 0.15s linear, background 0.3s ease" }}/>
+                <div style={{ height:"4px", borderRadius:"2px", background:"var(--steam)", overflow:"hidden" }}>
+                  <div style={{ width:`${pct}%`, height:"100%", background: complete ? "#27ae60" : "var(--latte)", transition:"width 0.2s ease, background 0.3s ease" }}/>
                 </div>
               </div>
             );
           })()}
-
-          {/* 복사 모드 안내 */}
-          {isCopy && (
-            <div style={{ background:"#EBF5FB", border:"1px solid #AED6F1", borderRadius:"8px", padding:"10px 14px", marginBottom:"14px", fontSize:"0.8rem", color:"#2980b9", display:"flex", alignItems:"center", gap:"8px" }}>
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.3"/><path d="M8 7v4M8 5.5v.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>
-              다른 레시피를 복사했어요. 내용을 수정하고 저장하면 내 새 레시피로 등록됩니다.
-            </div>
-          )}
-
-          {/* ── 프리셋 영역 ── */}
-          <div>
-            <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"10px" }}>
-              <span style={{ fontSize:"0.72rem", color:"var(--muted)", fontWeight:700, textTransform:"uppercase", letterSpacing:"0.07em", fontFamily:"'DM Sans',sans-serif" }}>
-                {lang === "en" ? "Presets" : "프리셋"}
-              </span>
-              <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.7rem", color: presets.length >= PRESET_LIMIT ? "#e67e22" : "var(--muted)" }}>
-                {presets.length} / {PRESET_LIMIT}
-              </span>
-            </div>
-            {presets.length === 0 ? (
-              <p style={{ fontSize:"0.78rem", color:"var(--muted)", opacity:0.7 }}>
-                {lang === "en"
-                  ? "No presets yet. Fill in settings below and save."
-                  : "저장된 프리셋이 없어요. 아래 설정을 입력한 뒤 저장해보세요."}
-              </p>
-            ) : (
-              <div style={{ display:"flex", flexWrap:"wrap", gap:"6px" }}>
-                {presets.map((p) => {
-                  const isActive = activePresetId === p.id;
-                  return (
-                    <button key={p.id} type="button"
-                      onClick={() => {
-                        if (isActive) { clearPreset(); setActivePresetId(null); }
-                        else { applyPreset(p); setActivePresetId(p.id); }
-                      }}
-                      style={{
-                        padding:"6px 14px", borderRadius:"8px",
-                        border:`1px solid ${isActive ? "var(--espresso)" : "var(--latte)"}`,
-                        background: isActive ? "var(--espresso)" : "var(--highlight-bg)",
-                        color: isActive ? "var(--cream)" : "var(--latte)",
-                        fontFamily:"'DM Sans',sans-serif", fontSize:"0.82rem",
-                        cursor:"pointer", fontWeight: isActive ? 700 : 500,
-                        transition:"all 0.15s",
-                        boxShadow: isActive ? "0 0 0 2px var(--espresso)" : "none",
-                      }}>
-                      {p.name || (lang === "en" ? "(unnamed)" : "(이름 없음)")}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
         </div>
 
         <div className="modal-scroll-body" ref={scrollBodyRef}>
@@ -1180,18 +1183,106 @@ export default function RecipeModal({
         )}
 
         <div className="modal-grid">
-          {/* ── AI 레시피 가져오기 (인스타 캡션/블로그 텍스트 붙여넣기) ── */}
-          <div style={{ gridColumn:"1 / -1", background:"var(--foam)", border:"1px solid var(--latte)", borderRadius:"var(--r-card)", padding:"14px 16px", marginBottom:"20px" }}>
-            <div style={{ display:"flex", alignItems:"center", gap:"6px", marginBottom:"8px" }}>
-              <svg width="15" height="15" viewBox="0 0 20 20" fill="none"><path d="M10 2l1.8 4.6L16 8l-4.2 1.4L10 14l-1.8-4.6L4 8l4.2-1.4L10 2z" fill="var(--latte)"/></svg>
-              <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.8rem", fontWeight:700, color:"var(--espresso)" }}>
-                {lang === "en" ? "AI Recipe Import" : "AI로 레시피 가져오기"}
-              </span>
+          {/* 복사 모드 안내 */}
+          {isCopy && (
+            <div style={{ gridColumn:"1 / -1", background:"#EBF5FB", border:"1px solid #AED6F1", borderRadius:"8px", padding:"10px 14px", marginBottom:"14px", fontSize:"0.8rem", color:"#2980b9", display:"flex", alignItems:"center", gap:"8px" }}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.3"/><path d="M8 7v4M8 5.5v.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>
+              다른 레시피를 복사했어요. 내용을 수정하고 저장하면 내 새 레시피로 등록됩니다.
             </div>
+          )}
+
+
+          {/* ── 빠른 시작: 최근 기록 / 프리셋 ── */}
+          {(recentRecipes.length > 0 || presets.length > 0) && (
+          <div style={{ gridColumn:"1 / -1", marginBottom:"16px", minWidth:0 }}>
+            {recentRecipes.length > 0 && (
+              <div style={{ marginBottom: presets.length > 0 ? "14px" : 0 }}>
+                <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--muted)", fontWeight:600, marginBottom:"8px" }}>
+                  {lang === "en" ? "Start from a recent brew" : "최근 기록에서 이어 쓰기"}
+                </div>
+                <div style={{ display:"flex", gap:"8px", overflowX:"auto", paddingBottom:"2px", scrollbarWidth:"none" }}>
+                  {recentRecipes.map((r) => {
+                    const active = activeRecentId === r.id;
+                    const m = COFFEE_MENUS.find((x) => x.id === r.menuId);
+                    const menuName = m ? (lang === "en" ? m.labelEn : m.label) : (r.menuLabel || "");
+                    return (
+                      <button key={r.id} type="button" onClick={() => applyRecentRecipe(r)}
+                        style={{ flex:"0 0 auto", maxWidth:"210px", minHeight:"52px", padding:"8px 12px", borderRadius:"10px", textAlign:"left", cursor:"pointer",
+                          border:`1px solid ${active ? "var(--espresso)" : "var(--steam)"}`,
+                          background: active ? "var(--espresso)" : "var(--foam)",
+                          color: active ? "var(--cream)" : "var(--espresso)", fontFamily:"'DM Sans',sans-serif", transition:"all 0.15s" }}>
+                        <div style={{ fontSize:"0.8rem", fontWeight:600, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{r.bean || menuName}</div>
+                        <div style={{ fontSize:"0.7rem", opacity:0.7, whiteSpace:"nowrap", marginTop:"2px" }}>
+                          {menuName}{r.isIced ? " · ICE" : ""} · {r.gram}g → {r.espressoMl}ml
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {/* 프리셋 */}
+            {presets.length > 0 && (
+            <div>
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:"10px" }}>
+                <span style={{ fontSize:"0.72rem", color:"var(--muted)", fontWeight:600, fontFamily:"'DM Sans',sans-serif" }}>
+                  {lang === "en" ? "My presets" : "저장한 프리셋"}
+                </span>
+                <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.7rem", color: presets.length >= PRESET_LIMIT ? "#e67e22" : "var(--muted)" }}>
+                  {presets.length} / {PRESET_LIMIT}
+                </span>
+              </div>
+              {presets.length === 0 ? (
+                <p style={{ fontSize:"0.78rem", color:"var(--muted)", opacity:0.7 }}>
+                  {lang === "en"
+                    ? "No presets yet. Fill in settings below and save."
+                    : "저장된 프리셋이 없어요. 아래 설정을 입력한 뒤 저장해보세요."}
+                </p>
+              ) : (
+                <div style={{ display:"flex", flexWrap:"wrap", gap:"6px" }}>
+                  {presets.map((p) => {
+                    const isActive = activePresetId === p.id;
+                    return (
+                      <button key={p.id} type="button"
+                        onClick={() => {
+                          if (isActive) { clearPreset(); setActivePresetId(null); }
+                          else { applyPreset(p); setActivePresetId(p.id); setActiveRecentId(null); }
+                        }}
+                        style={{
+                          minHeight:"40px", padding:"6px 14px", borderRadius:"8px",
+                          border:`1px solid ${isActive ? "var(--espresso)" : "var(--latte)"}`,
+                          background: isActive ? "var(--espresso)" : "var(--highlight-bg)",
+                          color: isActive ? "var(--cream)" : "var(--latte)",
+                          fontFamily:"'DM Sans',sans-serif", fontSize:"0.82rem",
+                          cursor:"pointer", fontWeight: isActive ? 700 : 500,
+                          transition:"all 0.15s",
+                          boxShadow: isActive ? "0 0 0 2px var(--espresso)" : "none",
+                        }}>
+                        {p.name || (lang === "en" ? "(unnamed)" : "(이름 없음)")}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            )}
+          </div>
+          )}
+
+          {/* ── 글에서 가져오기 (인스타 캡션/블로그 텍스트 붙여넣기) — 기본은 접힘 ── */}
+          <div style={{ gridColumn:"1 / -1", marginBottom:"20px" }}>
+            {!showAiImport ? (
+              <button type="button" onClick={() => setShowAiImport(true)}
+                style={{ width:"100%", minHeight:"44px", padding:"10px 14px", border:"1px dashed var(--steam)", borderRadius:"var(--r-card)", background:"none", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"space-between", gap:"8px", fontFamily:"'DM Sans',sans-serif", fontSize:"0.8rem", color:"var(--muted)", textAlign:"left" }}>
+                <span>{lang === "en" ? "Have a recipe from Instagram or a blog? Paste it to fill the form" : "인스타·블로그 레시피가 있다면 붙여넣어 한 번에 채우기"}</span>
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" style={{ flexShrink:0 }}><path d="M3 4.5l3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              </button>
+            ) : (
+            <div style={{ background:"var(--foam)", border:"1px solid var(--steam)", borderRadius:"var(--r-card)", padding:"14px 16px" }}>
             <p style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--muted)", marginBottom:"8px", lineHeight:1.5 }}>
               {lang === "en"
-                ? "Paste an Instagram caption or blog text below — AI will fill in the fields it can find below."
-                : "인스타그램 캡션이나 블로그 글을 붙여넣으면, AI가 찾을 수 있는 항목들을 아래 폼에 자동으로 채워줘요."}
+                ? "Paste a caption or post. We'll fill in whatever numbers we can find."
+                : "캡션이나 글을 붙여넣으면 찾을 수 있는 값만 아래 칸에 채워요."}
             </p>
             <textarea
               value={aiImportText}
@@ -1205,16 +1296,18 @@ export default function RecipeModal({
             <div style={{ display:"flex", alignItems:"center", gap:"10px" }}>
               <button type="button" onClick={handleAiImport} disabled={!aiImportText.trim() || aiImporting}
                 style={{ padding:"0.55rem 1.1rem", borderRadius:"var(--r-btn)", border:"none", background:"var(--latte)", color:"#fff", fontFamily:"'DM Sans',sans-serif", fontSize:"0.8rem", fontWeight:600, cursor: aiImportText.trim() ? "pointer" : "default", opacity: !aiImportText.trim()||aiImporting ? 0.5 : 1 }}>
-                {aiImporting ? (lang === "en" ? "Analyzing…" : "분석 중…") : (lang === "en" ? "Fill with AI" : "AI로 채우기")}
+                {aiImporting ? (lang === "en" ? "Reading…" : "읽는 중…") : (lang === "en" ? "Fill in" : "채우기")}
               </button>
               {aiImportOk && !aiImporting && (
                 <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"#27ae60", fontWeight:600 }}>
-                  {lang === "en" ? "✓ Filled — please double-check the fields" : "✓ 채워졌어요 — 꼭 한 번 확인해주세요"}
+                  {lang === "en" ? "Filled in. Please check the values." : "채웠어요. 값이 맞는지 확인해 주세요."}
                 </span>
               )}
             </div>
             {aiImportError && (
               <p style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"#c0392b", marginTop:"6px" }}>{aiImportError}</p>
+            )}
+            </div>
             )}
           </div>
 
@@ -1237,7 +1330,7 @@ export default function RecipeModal({
                 </button>
               ))}
             </div>
-            {errors.menu && <p style={{ color:"#c0392b", fontSize:"0.78rem", marginTop:"0.3rem" }}>⚠️ 커피 메뉴를 선택해주세요</p>}
+            {errors.menu && <p style={{ color:"#c0392b", fontSize:"0.78rem", marginTop:"0.3rem" }}>커피 메뉴를 선택해주세요</p>}
           </div>
 
           {/* HOT / ICE 토글 */}
@@ -1287,7 +1380,7 @@ export default function RecipeModal({
           {/* 원두 회사 — 직접 입력 */}
           <div className="field">
             <label style={{ color: errors.company ? "#c0392b" : undefined }}>
-              {lang === "en" ? "Roastery *" : "원두 회사 *"}
+              {lang === "en" ? "Roastery" : "원두 회사"}
             </label>
             <input
               value={form.company || ""}
@@ -1372,7 +1465,7 @@ export default function RecipeModal({
                   );
                 })}
               </div>
-              {errors.bean && <p style={{ color:"#c0392b", fontSize:"0.78rem", marginTop:"0.4rem" }}>⚠️ {lang === "en" ? "Please select a bean." : "원두를 선택해주세요."}</p>}
+              {errors.bean && <p style={{ color:"#c0392b", fontSize:"0.78rem", marginTop:"0.4rem" }}>{lang === "en" ? "Please select a bean." : "원두를 선택해주세요."}</p>}
             </div>
           )}
 
@@ -1646,7 +1739,7 @@ export default function RecipeModal({
                   <label style={{ display:"block", fontSize:"0.72rem", color:"var(--muted)", letterSpacing:"0.07em", textTransform:"uppercase", marginBottom:"6px" }}>
                     {lang === "en" ? "Capacity (g, optional)" : "용량(g, 선택)"}
                   </label>
-                  <input type="number" step="0.5" value={form.basketCapacity} onChange={(e) => set("basketCapacity", e.target.value)}
+                  <input type="number" inputMode="decimal" step="0.5" value={form.basketCapacity} onChange={(e) => set("basketCapacity", e.target.value)}
                     placeholder={lang === "en" ? "e.g. 18, 20, 22 (VST/IMS spec)" : "예) 18, 20, 22 (VST/IMS 표기 용량)"}
                     style={{ width:"100%", padding:"0.7rem 1rem", border:"1px solid var(--steam)", borderRadius:"var(--r-btn)", background:"var(--foam)", fontFamily:"'DM Sans',sans-serif", fontSize:"0.9rem", color:"var(--espresso)", outline:"none", boxSizing:"border-box" }}/>
                 </div>
@@ -1696,11 +1789,11 @@ export default function RecipeModal({
           ) : (
             <div className="field" data-field="gram">
               <label style={{ color: errors.gram ? "#c0392b" : undefined }}>{t.gram}</label>
-              <input type="number" value={form.gram}
-                onChange={(e) => { set("gram", String(Math.max(0, Number(e.target.value)))); setErrors((p) => ({ ...p, gram:false })); }}
+              <input type="number" inputMode="decimal" value={form.gram}
+                onChange={(e) => { set("gram", (e.target.value === "" ? "" : String(Math.max(0, Number(e.target.value))))); setErrors((p) => ({ ...p, gram:false })); }}
                 placeholder="18" min="0"
                 style={{ borderColor: errors.gram ? "#c0392b" : undefined }}/>
-              {errors.gram && <p style={{ color:"#c0392b", fontSize:"0.78rem", marginTop:"0.3rem" }}>⚠️ 필수 항목이에요</p>}
+              {errors.gram && <p style={{ color:"#c0392b", fontSize:"0.78rem", marginTop:"0.3rem" }}>필수 항목이에요</p>}
             </div>
           )}
 
@@ -1733,7 +1826,7 @@ export default function RecipeModal({
                 lang={lang} t={t}
               />
             )}
-            {errors.seconds && <p style={{ color:"#c0392b", fontSize:"0.78rem", marginTop:"0.3rem" }}>{lang === "en" ? "⚠️ Required" : "⚠️ 필수 항목이에요"}</p>}
+            {errors.seconds && <p style={{ color:"#c0392b", fontSize:"0.78rem", marginTop:"0.3rem" }}>{lang === "en" ? "Required" : "필수 항목이에요"}</p>}
           </div>
 
           {/* 푸어 단계별 기록 — 핸드드립 전용. 위 타이머에서 "구간 기록"을 누르면 시간이 자동으로 여기 채워짐 */}
@@ -1785,12 +1878,12 @@ export default function RecipeModal({
 
                     {/* 구간 길이(초) / 물량 */}
                     <div style={{ display:"flex", gap:"8px", alignItems:"center", marginBottom:"8px" }}>
-                      <input type="number" min="0" value={stage.time}
+                      <input type="number" inputMode="decimal" min="0" value={stage.time}
                         onChange={e => updateStage(origIdx, { time: e.target.value })}
                         placeholder={lang === "en" ? "sec" : "초"}
                         style={{ width:"64px", padding:"0.55rem 0.4rem", border:"1px solid var(--steam)", borderRadius:"8px", background:"var(--foam)", fontFamily:"'DM Sans',sans-serif", fontSize:"0.85rem", textAlign:"center", boxSizing:"border-box" }}/>
                       <span style={{ fontSize:"0.72rem", color:"var(--muted)", flexShrink:0 }}>{lang==="en"?"s (this stage) →":"초 (이 구간 길이) →"}</span>
-                      <input type="number" min="0" value={stage.amount}
+                      <input type="number" inputMode="decimal" min="0" value={stage.amount}
                         onChange={e => updateStage(origIdx, { amount: e.target.value })}
                         placeholder={lang === "en" ? "total ml" : "누적 ml"}
                         style={{ width:"76px", padding:"0.55rem 0.4rem", border:"1px solid var(--steam)", borderRadius:"8px", background:"var(--foam)", fontFamily:"'DM Sans',sans-serif", fontSize:"0.85rem", textAlign:"center", boxSizing:"border-box" }}/>
@@ -1858,18 +1951,18 @@ export default function RecipeModal({
                 </span>
               )}
             </label>
-            <input type="number" value={form.espressoMl}
-              onChange={(e) => { set("espressoMl", String(Math.max(0, Number(e.target.value)))); setErrors((p) => ({ ...p, espressoMl:false })); }}
+            <input type="number" inputMode="decimal" value={form.espressoMl}
+              onChange={(e) => { set("espressoMl", (e.target.value === "" ? "" : String(Math.max(0, Number(e.target.value))))); setErrors((p) => ({ ...p, espressoMl:false })); }}
               placeholder="36" min="0"
               style={{ borderColor: errors.espressoMl ? "#c0392b" : undefined }}/>
-            {errors.espressoMl && <p style={{ color:"#c0392b", fontSize:"0.78rem", marginTop:"0.3rem" }}>⚠️ 필수 항목이에요</p>}
+            {errors.espressoMl && <p style={{ color:"#c0392b", fontSize:"0.78rem", marginTop:"0.3rem" }}>필수 항목이에요</p>}
           </div>
 
           {/* 물온도 */}
           <div className="field">
             <label>{lang === "en" ? "Water Temp (°C)" : "물온도 (°C)"}</label>
-            <input type="number" value={form.waterTemp}
-              onChange={(e) => set("waterTemp", String(Math.max(0, Number(e.target.value))))}
+            <input type="number" inputMode="decimal" value={form.waterTemp}
+              onChange={(e) => set("waterTemp", (e.target.value === "" ? "" : String(Math.max(0, Number(e.target.value)))))}
               placeholder="93" min="0" max="100"/>
           </div>
 
@@ -1960,8 +2053,8 @@ export default function RecipeModal({
               </div>
               <div className="field full">
                 <label>{t.diluteMl}</label>
-                <input type="number" value={form.diluteMl}
-                  onChange={(e) => set("diluteMl", String(Math.max(0, Number(e.target.value))))}
+                <input type="number" inputMode="decimal" value={form.diluteMl}
+                  onChange={(e) => set("diluteMl", (e.target.value === "" ? "" : String(Math.max(0, Number(e.target.value)))))}
                   placeholder="150" min="0"/>
               </div>
             </>
@@ -1978,6 +2071,86 @@ export default function RecipeModal({
           </div>
 
 
+          {/* Flavor 프로파일 */}
+
+          {/* ── 섹션 구분선 ── */}
+          <div style={{ gridColumn:"1 / -1", margin:"28px 0 14px" }}>
+            <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.78rem", fontWeight:700, color:"var(--espresso)", letterSpacing:"0.04em" }}>{lang === "en" ? "Rating & Notes" : "평가"}</span>
+            <div style={{ height:"1px", background:"var(--divider)", marginTop:"10px" }}/>
+          </div>
+          {/* 평가 (별점 + 맛노트) — 하나의 카드로 묶음 */}
+          <div className="field full" style={{ background:"var(--foam)", border:"1px solid var(--latte)", borderRadius:"var(--r-card)", padding:"16px", display:"flex", flexDirection:"column", gap:"14px" }}>
+            <div>
+              <label style={{ marginBottom:"6px", display:"block" }}>{t.rating}</label>
+              <div className="star-rating">
+                {[1,2,3,4,5].map((star) => (
+                  <button key={star} type="button"
+                    className={`star-btn ${star <= (form.rating || 0) ? "active" : ""}`}
+                    onClick={() => set("rating", form.rating === star ? 0 : star)}>
+                    {star <= (form.rating || 0) ? "★" : "☆"}
+                  </button>
+                ))}
+                <span className="star-label">{t.ratingLabels[form.rating || 0]}</span>
+              </div>
+            </div>
+            <div>
+              <label style={{ marginBottom:"6px", display:"block" }}>{t.note}</label>
+              <textarea value={form.note} onChange={(e) => set("note", e.target.value)}
+                placeholder={lang === "en" ? "Bright acidity with fruity aroma…" : "산미가 밝고 과일향이 가득했어요 …"}/>
+            </div>
+          </div>
+
+          <div className="field full flavor-radar-wrap" style={{ background:"var(--foam)", border:"1px solid var(--latte)", borderRadius:"var(--r-card)", padding:"16px" }}>
+            <label style={{ marginBottom:"16px", display:"block" }}>
+              {lang === "en" ? "Flavor Profile" : "플레이버 프로파일"}
+            </label>
+            <div style={{ display:"flex", justifyContent:"center", marginBottom:"20px" }}>
+              <FlavorRadar values={form} size={200} lang={lang}/>
+            </div>
+            <div className="flavor-grid-2col" style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:"12px 24px" }}>
+              {FLAVOR_AXES.map((ax) => {
+                const val = form[ax.key] || 0;
+                const pct = (val / 5) * 100;
+                return (
+                  <div key={ax.key} className="flavor-slider-row">
+                    <div className="flavor-slider-label">
+                      <span className="flavor-slider-name">{lang === "en" ? ax.en : ax.ko}</span>
+                      <span className={`flavor-slider-val${val === 0 ? " zero" : ""}`}>
+                        {val === 0 ? "—" : `${val} / 5`}
+                      </span>
+                    </div>
+                    <input type="range" min="0" max="5" step="1"
+                      value={val}
+                      onChange={(e) => {
+                        e.stopPropagation();
+                        setForm(f => ({ ...f, [ax.key]: parseInt(e.target.value) }));
+                      }}
+                      className="flavor-range" style={{ "--pct": `${pct}%` }}/>
+                    <div style={{ fontSize:"0.62rem", color:"var(--muted)", opacity:0.65, lineHeight:1.3, marginTop:"1px" }}>
+                      {lang === "en" ? ax.desc_en : ax.desc_ko}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* ── 선택 항목 펼치기 ── */}
+          <div style={{ gridColumn:"1 / -1", marginTop:"24px" }}>
+            <button type="button" onClick={() => setShowMore((v) => !v)} aria-expanded={showMore}
+              style={{ width:"100%", minHeight:"48px", padding:"12px 16px", border:"1px solid var(--steam)", borderRadius:"var(--r-card)", background: showMore ? "var(--cream)" : "var(--foam)", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"space-between", gap:"10px", fontFamily:"'DM Sans',sans-serif", textAlign:"left" }}>
+              <span>
+                <span style={{ display:"block", fontSize:"0.85rem", fontWeight:600, color:"var(--espresso)" }}>
+                  {lang === "en" ? "More details" : "더 자세히 기록하기"}
+                </span>
+                <span style={{ display:"block", fontSize:"0.72rem", color:"var(--muted)", marginTop:"2px" }}>
+                  {lang === "en" ? "Pressure, TDS, weather, steps, tags (optional)" : "압력 · TDS · 날씨 · 제조 순서 · 태그 (선택)"}
+                </span>
+              </span>
+              <svg width="14" height="14" viewBox="0 0 12 12" fill="none" style={{ flexShrink:0, color:"var(--muted)", transform: showMore ? "rotate(180deg)" : "none", transition:"transform 0.2s" }}><path d="M3 4.5l3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            </button>
+          </div>
+          {showMore && (<>
           {/* ── 섹션 구분선 ── */}
           <div style={{ gridColumn:"1 / -1", margin:"28px 0 14px" }}>
             <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.78rem", fontWeight:700, color:"var(--espresso)", letterSpacing:"0.04em" }}>{lang === "en" ? "Brew Details" : "추출 세부 기록"}</span>
@@ -2017,7 +2190,7 @@ export default function RecipeModal({
                   {t.brewPressureDetail}
                 </label>
                 <div style={{ position:"relative", display:"flex", alignItems:"center" }}>
-                  <input type="number" min="0" max="20" step="0.1"
+                  <input type="number" inputMode="decimal" min="0" max="20" step="0.1"
                     value={form.brewPressureBar || ""}
                     onChange={(e) => set("brewPressureBar", e.target.value)}
                     placeholder={t.brewPressureDetailPh}
@@ -2062,7 +2235,7 @@ export default function RecipeModal({
                 </label>
                 <div style={{ display:"flex", gap:"8px", alignItems:"center", marginBottom:"8px" }}>
                   <div style={{ position:"relative", flex:1 }}>
-                    <input type="number" min="0" max="25" step="0.01"
+                    <input type="number" inputMode="decimal" min="0" max="25" step="0.01"
                       value={form.tds || ""}
                       onChange={(e) => set("tds", e.target.value)}
                       placeholder={lang === "en" ? "e.g. 9.2" : "예) 9.2"}
@@ -2164,7 +2337,7 @@ export default function RecipeModal({
 
           {/* ── 섹션 구분선 ── */}
           <div style={{ gridColumn:"1 / -1", margin:"28px 0 14px" }}>
-            <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.78rem", fontWeight:700, color:"var(--espresso)", letterSpacing:"0.04em" }}>{lang === "en" ? "Environment & AI Tips" : "환경 & AI 팁"}</span>
+            <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.78rem", fontWeight:700, color:"var(--espresso)", letterSpacing:"0.04em" }}>{lang === "en" ? "Weather" : "날씨"}</span>
             <div style={{ height:"1px", background:"var(--divider)", marginTop:"10px" }}/>
           </div>
           {/* 날씨 */}
@@ -2209,7 +2382,7 @@ export default function RecipeModal({
             )}
             {weatherError && (
               <p style={{ fontSize:"0.78rem", color:"#e67e22", marginTop:"0.3rem" }}>
-                ⚠️ {lang === "en" ? "Could not get weather. " : "날씨를 가져올 수 없어요. "}{weatherError}
+                {lang === "en" ? "Could not get weather. " : "날씨를 가져올 수 없어요. "}{weatherError}
               </p>
             )}
           </div>
@@ -2217,19 +2390,14 @@ export default function RecipeModal({
           {/* ── 날씨 기반 파라미터 팁 ── */}
           {!isEdit && (ruleTip || geminiTip || tipLoading) && (
             <div className="field full" data-tutorial="ai-tip-card">
-              <div style={{ background:"linear-gradient(135deg,#1A1A1A 0%,#2C1A0E 100%)", borderRadius:"12px", padding:"14px 16px", position:"relative", overflow:"hidden" }}>
-                {/* 배경 장식 */}
-                <div style={{ position:"absolute", right:-16, top:-16, width:72, height:72, borderRadius:"50%", background:"rgba(176,125,84,0.12)", pointerEvents:"none" }}/>
+              <div style={{ background:"var(--cream)", border:"1px solid var(--divider)", borderRadius:"12px", padding:"14px 16px" }}>
                 {/* 헤더 */}
                 <div style={{ display:"flex", alignItems:"center", gap:"6px", marginBottom:"10px" }}>
-                  <div style={{ width:18, height:18, borderRadius:"50%", background:"var(--latte)", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z" fill="white"/></svg>
-                  </div>
-                  <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.65rem", fontWeight:700, letterSpacing:"0.1em", textTransform:"uppercase", color:"var(--latte)" }}>
-                    {lang === "en" ? "AI Brew Tip · Today's Weather" : "AI 브루 팁 · 오늘 날씨 기반"}
+                  <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.78rem", fontWeight:600, color:"var(--espresso)" }}>
+                    {lang === "en" ? "Brewing for today's weather" : "오늘 날씨에 맞춘 추출 팁"}
                   </span>
                   {weather && (
-                    <span style={{ marginLeft:"auto", fontFamily:"'DM Sans',sans-serif", fontSize:"0.68rem", color:"rgba(255,255,255,0.45)" }}>
+                    <span style={{ marginLeft:"auto", fontFamily:"'DM Sans',sans-serif", fontSize:"0.68rem", color:"var(--muted)" }}>
                       {weather.icon} {weather.temp}°C · {weather.humidity}%
                     </span>
                   )}
@@ -2239,7 +2407,7 @@ export default function RecipeModal({
                 {ruleTip && (
                   <div style={{ marginBottom: geminiTip||tipLoading ? "10px" : "0" }}>
                     {ruleTip.split("\n").map((line, i) => (
-                      <div key={i} style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.8rem", color:"rgba(255,255,255,0.85)", lineHeight:1.6, marginBottom:"3px" }}>
+                      <div key={i} style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.8rem", color:"var(--espresso)", lineHeight:1.6, marginBottom:"3px" }}>
                         {line}
                       </div>
                     ))}
@@ -2252,16 +2420,16 @@ export default function RecipeModal({
                     <svg width="12" height="12" viewBox="0 0 14 14" fill="none" style={{ animation:"spin 1s linear infinite", flexShrink:0 }}>
                       <circle cx="7" cy="7" r="5.5" stroke="rgba(176,125,84,0.8)" strokeWidth="1.5" strokeDasharray="10 22" strokeLinecap="round"/>
                     </svg>
-                    <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"rgba(255,255,255,0.4)" }}>
-                      {lang === "en" ? "Personalizing based on your recipes…" : "내 레시피 기반으로 분석 중…"}
+                    <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--muted)" }}>
+                      {lang === "en" ? "Checking against your recent brews…" : "최근 기록과 비교하는 중…"}
                     </span>
                   </div>
                 )}
 
                 {/* Gemini AI 팁 */}
                 {geminiTip && (
-                  <div style={{ borderTop:ruleTip?"1px solid rgba(255,255,255,0.08)":"none", paddingTop:ruleTip?"10px":"0" }}>
-                    <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.78rem", color:"rgba(255,255,255,0.75)", lineHeight:1.65, marginBottom:"10px" }}>
+                  <div style={{ borderTop:ruleTip?"1px solid var(--divider)":"none", paddingTop:ruleTip?"10px":"0" }}>
+                    <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.78rem", color:"var(--espresso)", lineHeight:1.65, marginBottom:"10px" }}>
                       {geminiTip.tip}
                     </div>
                     {/* 파라미터 조정 뱃지 */}
@@ -2273,12 +2441,12 @@ export default function RecipeModal({
                       ].map(({ label, val, map }) => {
                         if (!val) return null;
                         const arrow = map[val] || "─";
-                        const color = arrow==="↑"?"#27ae60":arrow==="↓"?"#e67e22":"rgba(255,255,255,0.3)";
+                        const color = arrow==="↑"?"#27ae60":arrow==="↓"?"#e67e22":"var(--muted)";
                         return (
-                          <div key={label} style={{ background:"rgba(255,255,255,0.07)", borderRadius:"8px", padding:"5px 10px", display:"flex", flexDirection:"column", alignItems:"center", gap:"2px", minWidth:"60px" }}>
-                            <span style={{ fontSize:"0.6rem", color:"rgba(255,255,255,0.35)", textTransform:"uppercase", letterSpacing:"0.07em" }}>{label}</span>
+                          <div key={label} style={{ background:"var(--foam)", border:"1px solid var(--divider)", borderRadius:"8px", padding:"5px 10px", display:"flex", flexDirection:"column", alignItems:"center", gap:"2px", minWidth:"60px" }}>
+                            <span style={{ fontSize:"0.6rem", color:"var(--muted)" }}>{label}</span>
                             <span style={{ fontSize:"1rem", fontWeight:700, color, lineHeight:1 }}>{arrow}</span>
-                            <span style={{ fontSize:"0.6rem", color:"rgba(255,255,255,0.4)", whiteSpace:"nowrap" }}>{val}</span>
+                            <span style={{ fontSize:"0.6rem", color:"var(--muted)", whiteSpace:"nowrap" }}>{val}</span>
                           </div>
                         );
                       })}
@@ -2288,70 +2456,6 @@ export default function RecipeModal({
               </div>
             </div>
           )}
-
-          {/* Flavor 프로파일 */}
-
-          {/* ── 섹션 구분선 ── */}
-          <div style={{ gridColumn:"1 / -1", margin:"28px 0 14px" }}>
-            <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.78rem", fontWeight:700, color:"var(--espresso)", letterSpacing:"0.04em" }}>{lang === "en" ? "Rating & Notes" : "평가"}</span>
-            <div style={{ height:"1px", background:"var(--divider)", marginTop:"10px" }}/>
-          </div>
-          <div className="field full flavor-radar-wrap" style={{ background:"var(--foam)", border:"1px solid var(--latte)", borderRadius:"var(--r-card)", padding:"16px" }}>
-            <label style={{ marginBottom:"16px", display:"block" }}>
-              {lang === "en" ? "Flavor Profile" : "플레이버 프로파일"}
-            </label>
-            <div style={{ display:"flex", justifyContent:"center", marginBottom:"20px" }}>
-              <FlavorRadar values={form} size={200} lang={lang}/>
-            </div>
-            <div className="flavor-grid-2col" style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:"12px 24px" }}>
-              {FLAVOR_AXES.map((ax) => {
-                const val = form[ax.key] || 0;
-                const pct = (val / 5) * 100;
-                return (
-                  <div key={ax.key} className="flavor-slider-row">
-                    <div className="flavor-slider-label">
-                      <span className="flavor-slider-name">{lang === "en" ? ax.en : ax.ko}</span>
-                      <span className={`flavor-slider-val${val === 0 ? " zero" : ""}`}>
-                        {val === 0 ? "—" : `${val} / 5`}
-                      </span>
-                    </div>
-                    <input type="range" min="0" max="5" step="1"
-                      value={val}
-                      onChange={(e) => {
-                        e.stopPropagation();
-                        setForm(f => ({ ...f, [ax.key]: parseInt(e.target.value) }));
-                      }}
-                      className="flavor-range" style={{ "--pct": `${pct}%` }}/>
-                    <div style={{ fontSize:"0.62rem", color:"var(--muted)", opacity:0.65, lineHeight:1.3, marginTop:"1px" }}>
-                      {lang === "en" ? ax.desc_en : ax.desc_ko}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 평가 (별점 + 맛노트) — 하나의 카드로 묶음 */}
-          <div className="field full" style={{ background:"var(--foam)", border:"1px solid var(--latte)", borderRadius:"var(--r-card)", padding:"16px", display:"flex", flexDirection:"column", gap:"14px" }}>
-            <div>
-              <label style={{ marginBottom:"6px", display:"block" }}>{t.rating}</label>
-              <div className="star-rating">
-                {[1,2,3,4,5].map((star) => (
-                  <button key={star} type="button"
-                    className={`star-btn ${star <= (form.rating || 0) ? "active" : ""}`}
-                    onClick={() => set("rating", form.rating === star ? 0 : star)}>
-                    {star <= (form.rating || 0) ? "★" : "☆"}
-                  </button>
-                ))}
-                <span className="star-label">{t.ratingLabels[form.rating || 0]}</span>
-              </div>
-            </div>
-            <div>
-              <label style={{ marginBottom:"6px", display:"block" }}>{t.note}</label>
-              <textarea value={form.note} onChange={(e) => set("note", e.target.value)}
-                placeholder={lang === "en" ? "Bright acidity with fruity aroma…" : "산미가 밝고 과일향이 가득했어요 …"}/>
-            </div>
-          </div>
 
           {/* ── 섹션 구분선 ── */}
           <div style={{ gridColumn:"1 / -1", margin:"28px 0 14px" }}>
@@ -2449,6 +2553,8 @@ export default function RecipeModal({
             <TagInput tags={form.tags || []} onChange={(tags) => set("tags", tags)} lang={lang}/>
           </div>
 
+          </>)}
+
           {/* ── 섹션 구분선 ── */}
           <div style={{ gridColumn:"1 / -1", margin:"28px 0 14px" }}>
             <span style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.78rem", fontWeight:700, color:"var(--espresso)", letterSpacing:"0.04em" }}>{lang === "en" ? "Visibility" : "공개 설정"}</span>
@@ -2484,7 +2590,7 @@ export default function RecipeModal({
         </div>
 
         {/* 프리셋으로 저장 버튼 */}
-        <div style={{ display:"flex", justifyContent:"flex-end", marginTop:"16px" }}>
+        <div style={{ display:"flex", justifyContent:"flex-end", margin:"16px 0 8px" }}>
           <button type="button" data-tutorial="preset-save-btn"
             onClick={() => presets.length < PRESET_LIMIT && setShowPresetSave(true)}
             disabled={presets.length >= PRESET_LIMIT}
@@ -2506,13 +2612,15 @@ export default function RecipeModal({
           </button>
         </div>
 
-        <div className="modal-actions">
+        </div>
+
+        {/* 하단 고정 — 어디까지 스크롤했든 바로 저장 */}
+        <div className="modal-footer-bar">
           <button className="btn-cancel" onClick={onClose}>{t.cancel}</button>
-          <button className="btn-primary" data-tutorial="recipe-save-btn" style={{ width:"auto", marginTop:0, padding:"0.7rem 2rem" }}
+          <button className="btn-primary" data-tutorial="recipe-save-btn" style={{ flex:1, maxWidth:"240px", marginTop:0, padding:"0.75rem 1.5rem" }}
             onClick={save} disabled={saving}>
             {saving ? t.saving : isEdit ? t.update : t.save}
           </button>
-        </div>
         </div>
       </div>
     </div>

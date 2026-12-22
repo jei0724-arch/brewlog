@@ -790,8 +790,8 @@ JSON only:
 
               <p style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--muted)", textAlign:"center", lineHeight:1.6, marginBottom:"14px" }}>
                 {isKo
-                  ? "이 수치는 시작점 제안이에요. 실제 추출 후 맛을 보며 조정해보세요 ☕"
-                  : "These are starting suggestions. Taste and adjust after your first pull ☕"}
+                  ? "시작점으로 쓸 값이에요. 한 번 내려 보고 맛에 맞춰 조정하세요."
+                  : "A starting point. Pull a shot, taste, and adjust."}
               </p>
 
               <button onClick={onClose}

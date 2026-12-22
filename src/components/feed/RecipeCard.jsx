@@ -58,38 +58,27 @@ export default function RecipeCard({
       val: <span>{tr("machine", recipe.machine)}{recipe.machineType&&recipe.machineType!=="handdrip"&&<span style={{ marginLeft:"0.3rem", fontSize:"0.65rem", background:recipe.machineType==="auto"?"var(--latte)":"var(--steam)", color:"var(--espresso)", padding:"0.05rem 0.3rem", borderRadius:"999px" }}>{recipe.machineType==="auto"?(lang==="en"?"Auto":"전자동"):(lang==="en"?"Semi":"반자동")}</span>}</span> },
     recipe.grinder   && { lbl:lang==="en"?"Grinder":"그라인더", val:tr("grinder", recipe.grinder) },
     recipe.grindSize && { lbl:lang==="en"?"Grind":"분쇄도",    val:tr("grindSize", recipe.grindSize) },
-    recipe.company   && { lbl:lang==="en"?"Brand":"원두 회사",  val:tr("company", recipe.company) },
     recipe.roastDate && { lbl:lang==="en"?"Roasted":"로스팅",  val:new Date(recipe.roastDate).toLocaleDateString(lang==="en"?"en-US":"ko-KR") },
-    recipe.menuLabel && { lbl:lang==="en"?"Menu":"메뉴", val:
-      <span style={{ display:"flex", alignItems:"center", gap:"5px" }}>
-        {menuName}
-        {recipe.isIced
-          ? <span style={{ fontSize:"0.6rem", fontWeight:700, color:"#2980b9", background:"#EBF5FB", border:"1px solid #AED6F1", borderRadius:"4px", padding:"1px 5px" }}>ICE</span>
-          : COFFEE_MENUS.find(m=>m.id===recipe.menuId)?.canIce
-          ? <span style={{ fontSize:"0.6rem", fontWeight:700, color:"#e67e22", background:"#FEF3E8", border:"1px solid #FAD7A0", borderRadius:"4px", padding:"1px 5px" }}>HOT</span> : null}
-      </span> },
     recipe.isPublic===false && { lbl:lang==="en"?"Visibility":"공개", val:lang==="en"?"Private":"비공개" },
     waterLabel && { lbl:lang==="en"?"Water":"물 종류", val:waterLabel },
     recipe.weather && { lbl:lang==="en"?"Weather":"날씨", val:`${recipe.weather.icon} ${lang==="en"?(recipe.weather.condition||recipe.weather.descKo):(recipe.weather.descKo||recipe.weather.condition)} ${recipe.weather.temp}°C · ${lang==="en"?"Humidity":"습도"} ${recipe.weather.humidity}%` },
   ].filter(Boolean);
 
+  const tempBadge = recipe.isIced
+    ? <span style={{ fontSize:"0.6rem", fontWeight:700, color:"#2980b9", background:"#EBF5FB", border:"1px solid #AED6F1", borderRadius:"4px", padding:"1px 5px" }}>ICE</span>
+    : COFFEE_MENUS.find(m=>m.id===recipe.menuId)?.canIce
+    ? <span style={{ fontSize:"0.6rem", fontWeight:700, color:"#e67e22", background:"#FEF3E8", border:"1px solid #FAD7A0", borderRadius:"4px", padding:"1px 5px" }}>HOT</span> : null;
+
   return (
     <div className="recipe-card" onClick={onCardClick} style={{ cursor:onCardClick?"pointer":"default" }}>
 
-      {/* 라벨 그리드 */}
-      <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--muted)", lineHeight:1.8, marginBottom:"0.6rem", display:"grid", gridTemplateColumns:"auto 1px 1fr", columnGap:"0.6rem", rowGap:"0.1rem", alignItems:"center", textAlign:"left" }}>
-        {labelRows.map((row, i) => (
-          <span key={i} style={{ display:"contents" }}>
-            <span style={{ fontWeight:600, color:"var(--roast)", opacity:0.6, whiteSpace:"nowrap" }}>{row.lbl}</span>
-            <span style={{ width:"1px", background:"var(--steam)", alignSelf:"stretch", margin:"0.2rem 0" }}/>
-            <span>{row.val}</span>
-          </span>
-        ))}
-      </div>
-
-      {/* 원두명 */}
-      <div style={{ borderTop:"1px solid var(--steam)", paddingTop:"0.65rem", marginBottom:"1rem", textAlign:"left" }}>
-        <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", fontWeight:600, color:"var(--roast)", opacity:0.6, marginBottom:"0.15rem" }}>{lang==="en"?"Product":"제품명"}</div>
+      {/* 메뉴 · 원두 회사 → 원두명 */}
+      <div style={{ marginBottom:"0.9rem", textAlign:"left" }}>
+        <div style={{ display:"flex", alignItems:"center", gap:"6px", flexWrap:"wrap", fontFamily:"'DM Sans',sans-serif", fontSize:"0.74rem", color:"var(--muted)", marginBottom:"0.3rem" }}>
+          {recipe.menuLabel && <span style={{ fontWeight:600, color:"var(--roast)" }}>{menuName}</span>}
+          {recipe.menuLabel && tempBadge}
+          {recipe.company && <span>{recipe.menuLabel ? "· " : ""}{tr("company", recipe.company)}</span>}
+        </div>
         <div style={{ fontFamily:"'Playfair Display',serif", fontSize:"1.25rem", fontWeight:700, color:"var(--espresso)", lineHeight:1.25, letterSpacing:"-0.01em" }}>{tr("bean", recipe.bean)}</div>
       </div>
 
@@ -119,7 +108,7 @@ export default function RecipeCard({
         {recipe.waterTemp && <div className="stat"><span className="stat-val">{recipe.waterTemp}°C</span><span className="stat-label">{lang==="en"?"Temp":"물온도"}</span></div>}
       </div>
 
-      {recipe.diluteMl && (
+      {parseFloat(recipe.diluteMl) > 0 && (
         <div className="card-dilution">
           {lang==="en"?(recipe.diluteType==="물"?"Water":recipe.diluteType==="우유"?"Milk":recipe.diluteType):recipe.diluteType} {recipe.diluteMl}ml {t.dilution}
         </div>
@@ -148,6 +137,19 @@ export default function RecipeCard({
       )}
 
       {recipe.note && <div className="card-note">"{tr("note", recipe.note)}"</div>}
+
+      {/* 장비 · 물 · 날씨 */}
+      {labelRows.length > 0 && (
+        <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--muted)", lineHeight:1.8, margin:"0.2rem 0 0.6rem", paddingTop:"0.6rem", borderTop:"1px solid var(--steam)", display:"grid", gridTemplateColumns:"auto 1px 1fr", columnGap:"0.6rem", rowGap:"0.1rem", alignItems:"center", textAlign:"left" }}>
+          {labelRows.map((row, i) => (
+            <span key={i} style={{ display:"contents" }}>
+              <span style={{ fontWeight:600, color:"var(--roast)", opacity:0.6, whiteSpace:"nowrap" }}>{row.lbl}</span>
+              <span style={{ width:"1px", background:"var(--steam)", alignSelf:"stretch", margin:"0.2rem 0" }}/>
+              <span>{row.val}</span>
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* 푸터 */}
       <div className="card-footer" style={{ flexDirection:"column", alignItems:"flex-start", gap:"0.5rem" }}>

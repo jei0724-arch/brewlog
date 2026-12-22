@@ -352,7 +352,7 @@ html {
 .btn-my:hover { border-color: var(--espresso); color: var(--espresso); }
 
 /* ── Main layout ── */
-.main-wrap { max-width: 900px; margin: 0 auto; padding: 12px 24px 40px; }
+.main-wrap { max-width: 948px; margin: 0 auto; padding: 12px 24px 40px; box-sizing: border-box; }
 
 /* ── 모바일 반응형 전면 보강 ── */
 @media (max-width: 600px) {
@@ -494,7 +494,7 @@ html {
 /* ── Recipe Grid ── */
 .recipes-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -1229,6 +1229,18 @@ html {
 .modal-grid .field { margin-bottom: 0; }
 .field.full { grid-column: 1 / -1; }
 .modal-actions { display: flex; gap: 8px; margin-top: 24px; justify-content: flex-end; }
+/* RecipeModal 하단 고정 저장 바 */
+.modal-footer-bar {
+  flex-shrink: 0;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+  padding-top: 12px;
+  margin-top: 4px;
+  border-top: 1px solid var(--divider);
+  background: var(--foam);
+}
 
 .btn-cancel {
   padding: 0.7rem 1.5rem;
@@ -1795,6 +1807,14 @@ textarea:focus { border-color: var(--latte); box-shadow: 0 0 0 3px rgba(176,125,
 
   .modal { padding: 20px 14px; max-height: 92vh; }
   .tab-btn { font-size: 0.72rem; padding: 0.5rem 0.3rem; }
+}
+
+/* ── 모바일 터치 영역 보정 (손가락으로 누르기 편한 최소 높이) ── */
+@media (max-width: 600px) {
+  .btn-lang, .btn-my, .btn-logout { height: 34px; }
+  .bookmark-tab-btn { min-height: 36px; }
+  .best-period-btn  { min-height: 36px; }
+  .stat-label       { font-size: 0.64rem; }
 }
 
 /* ── Flavor Radar ── */
