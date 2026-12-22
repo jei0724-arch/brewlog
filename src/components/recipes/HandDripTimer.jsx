@@ -20,7 +20,7 @@
           무게가 마지막으로 늘어난 시점을 끝으로 보고 시간·곡선을 거기까지로 기록
        ③ 드로다운까지 기록 — 저울에 서버만 올리는 방식. 곡선 = 서버로 떨어진 커피 무게
           → 마지막 단계가 시작된 뒤 6초 넘게 안 떨어지면 종료 (①은 쓸 수 없음: 커피는 부은 물보다 적음)
-          → 첫 방울이 늦게 떨어지므로 자동 시작은 끄고, 붓기 시작할 때 직접 시작
+          → 자동 시작은 서버에 첫 방울이 떨어지는 순간 (느린 방울용 감지값 FIRST_DROPS, 0초 = 첫 방울)
           → 단계 물량 자동 기록·목표 비교도 끔, 곡선에 setup: "server" 저장
      · 타이머 시작/종료/초기화를 저울 화면 타이머와 맞춰 보냄
    ─ "AR 카메라로 기록": 같은 타이머를 카메라 화면 위에 겹쳐 녹화 (BrewArCamera)
@@ -34,7 +34,7 @@ import ScalePanel from "./ScalePanel";
 import AutoStopOptions from "./AutoStopOptions";
 import { usePersistedFlag } from "../../hooks/usePersistedFlag";
 import ScaleCurveChart from "../feed/ScaleCurveChart";
-import { createPourDetector, createStallDetector } from "../../utils/scale/pourDetect";
+import { createPourDetector, createStallDetector, FIRST_DROPS } from "../../utils/scale/pourDetect";
 import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
 
 const AUTO_KEY = "brewlog.scale.autoStart";
@@ -96,7 +96,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   const scale = useScale();
   const scaleOn = scale.status === "connected";
   const drawdown = phase === "idle" ? drawdownPref : lockedDrawdown; // 서버만 올려 드로다운까지 기록
-  const armed = autoStart && !drawdown && scaleOn && phase === "idle"; // 붓기 감지 대기 중
+  const armed = autoStart && scaleOn && phase === "idle"; // 붓기(드로다운 모드는 첫 방울) 감지 대기 중
   const netGrams = scaleOn && scale.grams != null ? scale.grams - (phase === "running" ? baseline : 0) : null;
   const setAutoStart = (v) => {
     setAutoStartState(v);
@@ -146,7 +146,9 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
     baselineRef.current = auto ? pour.baseline : on ? sc.grams : 0;
     setBaseline(baselineRef.current);
     // 감지가 확정되기까지 걸린 시간만큼 앞당겨 시작 (실제로 물이 떨어진 순간 = 0초)
-    const offset = auto ? Math.max(0, Math.min(5, Math.round((Date.now() - pour.startedAt) / 1000))) : 0;
+    // 첫 방울은 느려서 확정까지 오래 걸릴 수 있음 → 드로다운 모드는 더 많이 앞당김
+    const maxBack = drawdownPref ? 15 : 5;
+    const offset = auto ? Math.max(0, Math.min(maxBack, Math.round((Date.now() - pour.startedAt) / 1000))) : 0;
     setPhase("running");
     setElapsed(offset);
     setGuided(isGuideMode);
@@ -208,7 +210,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   // 자동 시작 — 물이 떨어져 무게가 꾸준히 오르기 시작하면 타이머·곡선 기록 시작
   useEffect(() => {
     if (!armed) return;
-    const detect = createPourDetector();
+    const detect = createPourDetector(drawdown ? FIRST_DROPS : undefined);
     let lastAt = 0;
     let fired = false;
     return subscribeScale(() => {
@@ -218,7 +220,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
       const pour = detect(sc.grams, sc.updatedAt);
       if (pour) { fired = true; start(pour); }
     });
-  }, [armed, start]);
+  }, [armed, start, drawdown]);
 
   // 가이드 모드 — 새 구간 시작 시점(start)에 도달하면 알림 (0번째는 시작 버튼으로 이미 인지했으니 스킵)
   useEffect(() => {
@@ -466,13 +468,15 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
         </div>
       )}
 
-      {phase === "idle" && scaleOn && !drawdown && (
+      {phase === "idle" && scaleOn && (
         <div style={{ textAlign: "center", marginBottom: "8px", fontFamily: "'DM Sans',sans-serif" }}>
           {autoStart ? (
             <>
               <div style={{ fontSize: "0.76rem", color: "#2980b9", fontWeight: 600 }}>
                 <span style={{ display: "inline-block", width: "7px", height: "7px", borderRadius: "50%", background: "#2980b9", marginRight: "6px", animation: "handdripPulse 1.2s ease-in-out infinite" }} />
-                {en ? "Pour when ready — the timer and graph start on their own" : "물을 부으면 타이머와 그래프가 자동으로 시작돼요"}
+                {drawdown
+                  ? (en ? "The timer and graph start when the first drop hits the server" : "서버에 첫 방울이 떨어지면 타이머와 그래프가 자동으로 시작돼요")
+                  : (en ? "Pour when ready — the timer and graph start on their own" : "물을 부으면 타이머와 그래프가 자동으로 시작돼요")}
               </div>
               <button type="button" onClick={() => setAutoStart(false)}
                 style={{ background: "none", border: "none", color: "var(--muted)", fontSize: "0.62rem", textDecoration: "underline", cursor: "pointer", marginTop: "2px" }}>
@@ -482,7 +486,9 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
           ) : (
             <button type="button" onClick={() => setAutoStart(true)}
               style={{ background: "none", border: "none", color: "#2980b9", fontSize: "0.7rem", textDecoration: "underline", cursor: "pointer" }}>
-              {en ? "Turn on auto-start when water starts falling" : "물이 떨어지면 자동 시작 켜기"}
+              {drawdown
+                ? (en ? "Turn on auto-start at the first drop" : "첫 방울이 떨어지면 자동 시작 켜기")
+                : (en ? "Turn on auto-start when water starts falling" : "물이 떨어지면 자동 시작 켜기")}
             </button>
           )}
         </div>
@@ -515,8 +521,12 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
             ]}
             note={drawdown
               ? (en
-                  ? "Put only the server on the scale. Tap Start when you begin pouring — the graph shows coffee in the server."
-                  : "저울에 서버만 올려 두세요. 붓기 시작할 때 시작을 누르면, 그래프는 서버에 떨어진 커피 양으로 그려져요.")
+                  ? (autoStart
+                      ? "Put only the server on the scale. Time 0 is the first drop; the graph shows coffee in the server."
+                      : "Put only the server on the scale. Tap Start when you begin pouring; the graph shows coffee in the server.")
+                  : (autoStart
+                      ? "저울에 서버만 올려 두세요. 첫 방울이 떨어진 때가 0초이고, 그래프는 서버에 떨어진 커피 양으로 그려져요."
+                      : "저울에 서버만 올려 두세요. 붓기 시작할 때 시작을 누르면, 그래프는 서버에 떨어진 커피 양으로 그려져요."))
               : null}
           />
         );

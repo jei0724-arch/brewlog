@@ -5,6 +5,8 @@
    ─ 붓기 = 기준보다 조금씩 꾸준히 오르는 것 / 물건 올려놓기 = 한 번에 툭 오르고 멈춤
      → 빠른 점프(>60g/s)는 무시하고, 1초 가까이 계속 오르며 3g 이상 늘면 "붓기 시작"
    ─ push(grams, tMs) → 시작이 확정된 순간 { baseline, startedAt } 반환, 그 외 null
+   ─ 옵션: 드로다운 모드처럼 서버에 첫 방울이 천천히 떨어지는 경우는 FIRST_DROPS 사용
+     (더 작은 증가도 인정하되, 기준 흔들림 폭을 좁혀 느린 방울을 "멈춤"으로 착각하지 않게)
    ============================================================ */
 
 const STABLE_MS = 1200;    // 이만큼 흔들림이 작으면 기준 무게로 인정
@@ -15,7 +17,11 @@ const MIN_POUR_MS = 900;   // 붓기로 확정할 최소 지속 시간
 const MAX_POUR_RATE = 60;  // 이보다 빠른 증가는 물건을 올려놓은 것으로 봄(g/s)
 const KEEP_MS = 4000;
 
-export function createPourDetector() {
+export const FIRST_DROPS = { minRise: 1, stableRange: 0.15, stableMs: 2200, minPourMs: 1500, risingMin: 0.1, risingMs: 1000 };
+
+export function createPourDetector({
+  minRise = MIN_RISE, stableRange = STABLE_RANGE, stableMs = STABLE_MS, minPourMs = MIN_POUR_MS, risingMin = 0.2, risingMs = 600,
+} = {}) {
   let samples = []; // { g, t }
   let baseline = null;
   let candidate = null; // 기준을 벗어난 시각
@@ -34,10 +40,10 @@ export function createPourDetector() {
     }
 
     // 최근 STABLE_MS 동안 무게가 거의 그대로면 그 값을 기준으로
-    const win = samples.filter((s) => t - s.t <= STABLE_MS);
-    if (win.length >= 3 && t - win[0].t >= STABLE_MS * 0.8) {
+    const win = samples.filter((s) => t - s.t <= stableMs);
+    if (win.length >= 3 && t - win[0].t >= stableMs * 0.8) {
       const gs = win.map((s) => s.g);
-      if (Math.max(...gs) - Math.min(...gs) <= STABLE_RANGE) {
+      if (Math.max(...gs) - Math.min(...gs) <= stableRange) {
         baseline = gs.reduce((a, b) => a + b, 0) / gs.length;
         candidate = null;
         return null;
@@ -52,10 +58,10 @@ export function createPourDetector() {
       const firstOut = samples.find((s) => s.g - baseline >= LEAVE_G);
       candidate = firstOut ? firstOut.t : t;
     }
-    if (rise < MIN_RISE || t - candidate < MIN_POUR_MS) return null;
+    if (rise < minRise || t - candidate < minPourMs) return null;
     // 아직 오르는 중인지 (올려놓고 멈춘 물건이 아닌지)
-    const recent = samples.find((s) => s.t >= t - 600);
-    if (!recent || g - recent.g < 0.2) return null;
+    const recent = samples.find((s) => s.t >= t - risingMs);
+    if (!recent || g - recent.g < risingMin) return null;
 
     const result = { baseline, startedAt: candidate };
     baseline = null; candidate = null; samples = [];
