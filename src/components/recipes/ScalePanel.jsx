@@ -7,12 +7,45 @@
    ─ 화면에 뜨면 enableAutoConnect() → 전에 연결했던 저울을 버튼 없이 자동 연결
    ─ offset: 추출 중이면 붓기 시작 때의 무게를 빼서 "부은 물의 양"으로 표시
    ============================================================ */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   useScale, isScaleSupported, canAutoConnect, connectScale, disconnectScale, tareScale, enableAutoConnect,
 } from "../../hooks/useScale";
 
 const font = "'DM Sans',sans-serif";
+const FLAG_URL = "chrome://flags/#enable-web-bluetooth-new-permissions-backend";
+
+// getDevices()가 꺼진 Chrome: 앱을 새로 열 때 자동 연결이 안 됨 → 켜는 방법 안내 (chrome:// 주소는 링크로 못 열어 복사)
+function AutoConnectHelp({ en }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(FLAG_URL); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* 복사 막힘 */ }
+  };
+  return (
+    <div style={{ fontFamily: font, fontSize: "0.62rem", color: "var(--muted)", marginTop: "4px" }}>
+      {en ? "Reconnects on its own after one tap. " : "한 번 누르면 그 뒤로는 끊겨도 자동으로 다시 연결돼요. "}
+      <button type="button" onClick={() => setOpen(!open)}
+        style={{ background: "none", border: "none", padding: 0, color: "var(--latte)", fontFamily: font, fontSize: "0.62rem", textDecoration: "underline", cursor: "pointer" }}>
+        {en ? "Connect automatically when the app opens" : "앱을 열 때부터 자동 연결하려면"}
+      </button>
+      {open && (
+        <div style={{ textAlign: "left", marginTop: "6px", padding: "8px 10px", background: "var(--foam)", border: "1px solid var(--divider)", borderRadius: "8px", lineHeight: 1.6, color: "var(--espresso)" }}>
+          <div>{en ? "1. Copy this and paste it into Chrome's address bar" : "1. 아래 주소를 복사해 Chrome 주소창에 붙여 넣기"}</div>
+          <div style={{ display: "flex", gap: "6px", alignItems: "center", margin: "3px 0" }}>
+            <code style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "0.6rem", background: "var(--cream)", padding: "3px 5px", borderRadius: "4px" }}>{FLAG_URL}</code>
+            <button type="button" onClick={copy}
+              style={{ flexShrink: 0, padding: "3px 8px", borderRadius: "6px", border: "1px solid var(--steam)", background: "var(--cream)", color: "var(--espresso)", fontFamily: font, fontSize: "0.6rem", cursor: "pointer" }}>
+              {copied ? (en ? "Copied" : "복사됨") : (en ? "Copy" : "복사")}
+            </button>
+          </div>
+          <div>{en ? "2. Set \"Use the new permissions backend for Web Bluetooth\" to Enabled, then Relaunch" : "2. 'Use the new permissions backend for Web Bluetooth'를 Enabled로 바꾸고 Relaunch(다시 시작)"}</div>
+          <div>{en ? "3. Come back and tap Connect once more — after that it connects by itself" : "3. 돌아와서 저울 연결을 한 번 더 누르면, 다음부터는 앱을 열 때 자동으로 연결돼요"}</div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function ScalePanel({ lang, offset = null }) {
   const s = useScale();
@@ -57,13 +90,7 @@ export default function ScalePanel({ lang, offset = null }) {
             {en ? "Tap to pick a different scale" : "다른 저울을 쓰려면 눌러서 직접 고르세요"}
           </div>
         )}
-        {!connecting && !canAutoConnect && (
-          <div style={{ fontFamily: font, fontSize: "0.6rem", color: "var(--muted)", marginTop: "3px" }}>
-            {en
-              ? "Tap once after opening the app — it reconnects on its own after that."
-              : "앱을 열 때 한 번만 누르면, 그 뒤로 끊겨도 자동으로 다시 연결돼요."}
-          </div>
-        )}
+        {!connecting && !canAutoConnect && <AutoConnectHelp en={en} />}
         {!connecting && (
           <button type="button" onClick={() => connectScale({ lang, showAll: true })}
             style={{ background: "none", border: "none", color: "var(--muted)", fontFamily: font, fontSize: "0.64rem", textDecoration: "underline", cursor: "pointer", marginTop: "4px" }}>
