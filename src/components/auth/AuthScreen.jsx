@@ -145,6 +145,11 @@ export default function AuthScreen({ lang, toggleLang, onGuest, defaultTab, dark
 
   // Google 로그인
   const handleGoogleLogin = async () => {
+    // 앱(Capacitor) 안에서는 구글이 웹뷰 로그인을 막음 → 네이티브 로그인 연동 전까지 안내만
+    if (window.Capacitor?.isNativePlatform?.()) {
+      setMsg({ type:"error", text:"앱에서는 아직 구글 로그인을 쓸 수 없어요. 이메일로 로그인하거나, 웹(브라우저)에서 구글로 로그인해 주세요." });
+      return;
+    }
     setMsg(null); setLoading(true);
     try {
       const result = await signInWithPopup(auth, googleProvider);

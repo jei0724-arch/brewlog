@@ -1,0 +1,16 @@
+App/build
+App/Pods
+App/output
+App/App/public
+DerivedData
+xcuserdata
+
+# Cordova plugins for Capacitor
+capacitor-cordova-ios-plugins
+
+# Generated Config files
+App/App/capacitor.config.json
+App/App/config.xml
+
+# Windows에서 cap sync가 만들다 실패하는 SPM 심볼릭 링크 (Mac/CI에서 다시 생성)
+App/CapApp-SPM/symlinks

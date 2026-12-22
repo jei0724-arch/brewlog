@@ -1,0 +1,12 @@
+{
+  "appId": "com.brewlognote.app",
+  "appName": "Brewlog",
+  "webDir": "dist",
+  "server": {
+    "url": "https://brewlog-jade.vercel.app",
+    "cleartext": false
+  },
+  "ios": {
+    "contentInset": "automatic"
+  }
+}

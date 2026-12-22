@@ -1,9 +1,10 @@
 /* ============================================================
    BREWLOG NOTE — src/hooks/useScale.js
-   블루투스 저울 연결 (Web Bluetooth) — 현재 TIMEMORE Black Mirror 계열 지원
+   블루투스 저울 연결 — 현재 TIMEMORE Black Mirror 계열 지원
+   ─ 웹: Web Bluetooth / 앱(Capacitor, 아이폰 포함): utils/scale/nativeBle (isNativeApp)
    ─ 연결 상태는 모듈 단위 싱글톤 → 레시피 모달을 닫았다 열어도 연결 유지
    ─ useScale()은 useSyncExternalStore로 구독 (무게 알림 100ms마다 갱신)
-   ─ 지원: Chrome/Edge (PC), Chrome (안드로이드). iOS·Safari·Firefox는 미지원
+   ─ 지원: Chrome/Edge (PC), Chrome (안드로이드), 브루로그 앱(iOS). 웹 iOS·Safari·Firefox는 미지원
    ─ 사용자 제스처(버튼 클릭) 안에서만 connect() 호출 가능 (브라우저 정책)
    ─ 자동 연결: 한 번 연결을 허락한 저울은 navigator.bluetooth.getDevices()로 다시 찾아
      버튼 없이 연결 (타이머 화면이 떠 있는 동안 저울이 켜질 때까지 계속 시도,
@@ -14,9 +15,13 @@ import {
   SERVICE_UUID, NOTIFY_UUID, WRITE_UUID,
   commands, createFrameParser, isTimemoreName,
 } from "../utils/scale/timemore";
+import {
+  isNativeApp, nativeFindScale, nativeKnownScale, nativeAttach, nativeSend, nativeDisconnect,
+} from "../utils/scale/nativeBle";
 
-export const isScaleSupported =
+const hasWebBluetooth =
   typeof navigator !== "undefined" && !!navigator.bluetooth && window.isSecureContext;
+export const isScaleSupported = isNativeApp || hasWebBluetooth;
 
 const initial = {
   status: "disconnected", // disconnected | connecting | connected
@@ -29,7 +34,7 @@ const initial = {
   auto: false, // 지금 연결 시도가 자동 연결인지 (안내 문구용)
 };
 
-export const canAutoConnect = isScaleSupported && typeof navigator.bluetooth.getDevices === "function";
+export const canAutoConnect = isNativeApp || (hasWebBluetooth && typeof navigator.bluetooth.getDevices === "function");
 const LAST_ID_KEY = "brewlog.scale.lastId";
 let autoUsers = 0;        // 자동 연결을 원하는 화면 수 (타이머가 떠 있는 동안 > 0)
 let autoStopped = false;  // 사용자가 직접 연결 해제 → 이번 세션엔 자동 연결 안 함
@@ -60,6 +65,7 @@ export const subscribeScale = subscribe;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function send(frame) {
+  if (isNativeApp) return nativeSend(frame);
   if (!writeChar) return false;
   try {
     if (writeChar.writeValueWithoutResponse) await writeChar.writeValueWithoutResponse(frame);
@@ -91,6 +97,7 @@ function onDisconnected() {
 function friendlyError(err, lang) {
   const en = lang === "en";
   if (err?.name === "NotFoundError") return ""; // 사용자가 선택 창을 닫음
+  if (/cancel/i.test(err?.message || "")) return ""; // 앱: 기기 목록을 닫음
   if (err?.name === "SecurityError") return en ? "Bluetooth is blocked on this page." : "이 페이지에서 블루투스 사용이 막혀 있어요.";
   if (/service/i.test(err?.message || "")) {
     return en ? "This device isn't a supported TIMEMORE scale." : "지원하는 타임모어 저울이 아니에요.";
@@ -108,6 +115,11 @@ export async function connectScale({ showAll = false, lang = "ko" } = {}) {
   connectGen += 1;
   setState({ status: "connecting", error: "", auto: false });
   try {
+    if (isNativeApp) {
+      const found = await nativeFindScale({ showAll });
+      await attachNative(found);
+      return;
+    }
     const options = showAll
       ? { acceptAllDevices: true, optionalServices: [SERVICE_UUID] }
       : {
@@ -127,6 +139,7 @@ export async function connectScale({ showAll = false, lang = "ko" } = {}) {
 }
 
 function cleanupFailed() {
+  if (isNativeApp) { nativeDisconnect(); return; }
   try { notifyChar?.removeEventListener("characteristicvaluechanged", onNotify); } catch { /* 이미 끊긴 경우 무시 */ }
   try { device?.gatt?.connected && device.gatt.disconnect(); } catch { /* 이미 끊긴 경우 무시 */ }
   writeChar = null;
@@ -152,7 +165,18 @@ async function attach(dev) {
   notifyChar.addEventListener("characteristicvaluechanged", onNotify);
   await notifyChar.startNotifications();
 
-  // 초기화 순서: 단위(g) → 모드 설정해야 무게 알림이 오기 시작함
+  await initScale(device.id, device.name);
+}
+
+// 앱(네이티브): dev = { deviceId, name }
+async function attachNative(dev) {
+  device = dev;
+  await nativeAttach(dev.deviceId, (dv) => parser(dv), onDisconnected);
+  await initScale(dev.deviceId, dev.name);
+}
+
+// 초기화 순서: 단위(g) → 모드 설정해야 무게 알림이 오기 시작함
+async function initScale(id, name) {
   await sleep(500);
   await send(commands.unitGrams());
   await sleep(200);
@@ -161,8 +185,8 @@ async function attach(dev) {
   await send(commands.readBattery());
 
   autoStopped = false;
-  try { localStorage.setItem(LAST_ID_KEY, device.id); } catch { /* 저장소 막힘 */ }
-  setState({ status: "connected", deviceName: device.name || "TIMEMORE", error: "", auto: false });
+  try { localStorage.setItem(LAST_ID_KEY, id); } catch { /* 저장소 막힘 */ }
+  setState({ status: "connected", deviceName: name || "TIMEMORE", error: "", auto: false });
 }
 
 // ── 자동 연결 ────────────────────────────────────────────────────
@@ -174,6 +198,11 @@ function scheduleAuto(ms) {
 }
 
 async function findKnownScale() {
+  if (isNativeApp) {
+    let id = null;
+    try { id = localStorage.getItem(LAST_ID_KEY); } catch { /* 저장소 막힘 */ }
+    return (await nativeKnownScale(id)) || device;
+  }
   if (!canAutoConnect) return device;
   const devices = await navigator.bluetooth.getDevices();
   let lastId = null;
@@ -190,7 +219,7 @@ async function runAuto() {
     known = await findKnownScale();
     if (!known) return; // 아직 한 번도 허락한 저울이 없음 → 버튼으로 첫 연결 필요
     setState({ status: "connecting", error: "", auto: true });
-    await attach(known);
+    await (isNativeApp ? attachNative(known) : attach(known));
   } catch {
     if (gen === connectGen) {
       cleanupFailed();
@@ -216,7 +245,10 @@ export function enableAutoConnect() {
 export function disconnectScale() {
   autoStopped = true;
   clearTimeout(autoTimer);
-  try { device?.gatt?.connected && device.gatt.disconnect(); } catch { /* 이미 끊긴 경우 무시 */ }
+  if (isNativeApp) nativeDisconnect();
+  else {
+    try { device?.gatt?.connected && device.gatt.disconnect(); } catch { /* 이미 끊긴 경우 무시 */ }
+  }
   onDisconnected();
 }
 

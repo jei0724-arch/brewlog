@@ -1,0 +1,30 @@
+# 브루로그 iOS 앱 빌드 확인 (Mac 없이 GitHub의 macOS 머신에서)
+# ─ 수동 실행만: GitHub → Actions → "iOS build" → Run workflow (macOS 실행 시간을 아끼려고)
+# ─ 지금은 서명 없이 시뮬레이터용으로 빌드해 컴파일만 확인
+#   아이폰에 설치·TestFlight 배포는 Apple Developer 계정의 서명 인증서를 Secrets에 넣은 뒤 단계 추가
+name: iOS build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Windows에서 못 만든 SPM 링크·플러그인 목록을 여기서 다시 생성
+      - run: npx cap sync ios
+      - name: Build (simulator, unsigned)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -sdk iphonesimulator -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -40
+          exit ${PIPESTATUS[0]}
