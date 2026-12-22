@@ -6,7 +6,7 @@
 //
 // 환경변수: FIREBASE_SERVICE_ACCOUNT, GMAIL_USER, GMAIL_APP_PASSWORD, (선택) SITE_URL
 import nodemailer from "nodemailer";
-import { adminDb, adminAuth, cors, verifyUser, readBody, isRealEmail } from "./_lib/admin.js";
+import { adminDb, adminAuth, configError, cors, verifyUser, readBody, isRealEmail } from "./_lib/admin.js";
 
 const SITE_URL       = process.env.SITE_URL || "https://brewlog-jade.vercel.app";
 const MAX_PER_HOUR   = 10;               // 한 작성자가 1시간에 받는 메일 상한
@@ -18,6 +18,9 @@ export default async function handler(req, res) {
   if (!cors(req, res)) return res.status(403).json({ error: "Forbidden" });
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+
+  const cfg = configError();
+  if (cfg) return res.status(500).json({ error: cfg });
 
   const caller = await verifyUser(req);
   if (!caller) return res.status(401).json({ error: "Unauthorized" });

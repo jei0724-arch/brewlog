@@ -19,6 +19,12 @@ export function adminApp() {
   return initializeApp({ credential: cert(sa) });
 }
 export const adminDb   = () => getFirestore(adminApp());
+
+// 서버 설정(서비스 계정 키) 점검 — 문제가 있으면 오류 코드 문자열, 정상이면 null
+export function configError() {
+  try { adminApp(); return null; }
+  catch (e) { console.error("[admin config]", e.message); return "server-config"; }
+}
 export const adminAuth = () => getAuth(adminApp());
 
 // CORS 헤더 설정. 허용되지 않은 출처면 false

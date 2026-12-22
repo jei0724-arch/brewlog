@@ -2,11 +2,14 @@
 // GET  → { enabled, notifyEmail, accountEmail }
 // POST { enabled, notifyEmail } → 저장
 // 이메일은 공개 컬렉션(users)이 아니라 서버만 읽고 쓰는 userPrivate/{uid} 에 둔다.
-import { adminDb, adminAuth, cors, verifyUser, readBody, isRealEmail } from "./_lib/admin.js";
+import { adminDb, adminAuth, configError, cors, verifyUser, readBody, isRealEmail } from "./_lib/admin.js";
 
 export default async function handler(req, res) {
   if (!cors(req, res, "GET, POST, OPTIONS")) return res.status(403).json({ error: "Forbidden" });
   if (req.method === "OPTIONS") return res.status(200).end();
+
+  const cfg = configError();
+  if (cfg) return res.status(500).json({ error: cfg });
 
   const caller = await verifyUser(req);
   if (!caller) return res.status(401).json({ error: "Unauthorized" });
