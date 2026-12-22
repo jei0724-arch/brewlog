@@ -7,7 +7,8 @@
    ─ 댓글 + 대댓글 (onSnapshot 실시간)
    ─ 신고 (ReportModal)
    ─ 차단 / 차단 해제
-   ─ 공유 카드 생성 (html2canvas + Web Share API)
+   ─ 공유 카드 생성 (html2canvas + Web Share API) — 공개 레시피면 QR·문구가 이 레시피 링크
+   ─ 링크 공유: 공개 레시피 주소(utils/shareLink) → 휴대폰은 공유 창, PC는 클립보드 복사
    ============================================================ */
 import { useState, useEffect } from "react";
 import ScaleCurveSection from "./ScaleCurveSection";
@@ -22,6 +23,7 @@ import { COFFEE_MENUS, FLAVOR_AXES } from "../../constants/coffeeMenus";
 import { FlavorRadar } from "../ui";
 import ReportModal      from "../modals/ReportModal";
 import { translateFields, hasKorean } from "../../utils/translate";
+import { recipeLink } from "../../utils/shareLink";
 
 // ─────────────────────────────────────────────────────────────────
 export default function RecipeDetailModal({
@@ -38,6 +40,7 @@ export default function RecipeDetailModal({
   const likeCount = (recipe.likedBy || []).length;
   const isOwner  = recipe.uid === currentUid;
 
+  const [linkCopied,    setLinkCopied]    = useState(false);
   const [showReport,    setShowReport]    = useState(null);
   const [comments,      setComments]      = useState([]);
   const [commentText,   setCommentText]   = useState("");
@@ -655,6 +658,27 @@ export default function RecipeDetailModal({
               </button>
             )}
 
+            {/* 링크 공유 — 공개 레시피만 */}
+            {recipe.isPublic !== false && recipe.id && (
+              <button className="card-action-btn"
+                onClick={async () => {
+                  const url = recipeLink(recipe.id);
+                  const title = `${recipe.bean || ""} ${lang==="en" ? "recipe" : "레시피"}`.trim();
+                  if (navigator.share) {
+                    try { await navigator.share({ title, text: lang==="en" ? "A recipe on Brewlog Note" : "Brewlog Note 레시피", url }); return; }
+                    catch (e) { if (e.name === "AbortError") return; }
+                  }
+                  try { await navigator.clipboard.writeText(url); setLinkCopied(true); setTimeout(() => setLinkCopied(false), 2000); }
+                  catch { window.prompt(lang==="en" ? "Copy this link" : "이 링크를 복사하세요", url); }
+                }}
+                title={linkCopied ? (lang==="en" ? "Link copied" : "링크 복사됨") : (lang==="en" ? "Share link" : "링크 공유")}
+                aria-label={lang==="en" ? "Share link" : "링크 공유"}>
+                {linkCopied
+                  ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="#27ae60" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                  : <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M10 14a4 4 0 005.66 0l3-3a4 4 0 00-5.66-5.66l-1 1" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/><path d="M14 10a4 4 0 00-5.66 0l-3 3a4 4 0 005.66 5.66l1-1" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/></svg>}
+              </button>
+            )}
+
             {/* 공유 */}
             <button className="card-action-btn"
               onClick={async () => {
@@ -857,7 +881,7 @@ export default function RecipeDetailModal({
                         <div style="font-size:9px;color:#8C8480;">brewlog-jade.vercel.app</div>
                       </div>
                       <div style="display:flex;flex-direction:column;align-items:center;gap:3px;">
-                        <img src="https://api.qrserver.com/v1/create-qr-code/?size=52x52&data=https://brewlog-jade.vercel.app&bgcolor=ECEAE7&color=3D2B1F&margin=2"
+                        <img src="https://api.qrserver.com/v1/create-qr-code/?size=52x52&data=${encodeURIComponent(recipe.isPublic!==false ? recipeLink(recipe.id) : "https://brewlog-jade.vercel.app")}&bgcolor=ECEAE7&color=3D2B1F&margin=2"
                           width="52" height="52" style="border-radius:4px;display:block;" crossorigin="anonymous"/>
                         <span style="font-size:7px;color:#B07D54;font-weight:600;letter-spacing:0.06em;">SCAN TO BREW</span>
                       </div>
@@ -871,7 +895,7 @@ export default function RecipeDetailModal({
                   const blob = await new Promise(resolve => canvas.toBlob(resolve,"image/png"));
                   const file = new File([blob], `${recipe.bean||"recipe"}_brewlog.png`, { type:"image/png" });
                   if (navigator.share && navigator.canShare?.({ files:[file] })) {
-                    try { await navigator.share({ files:[file], title:`${recipe.bean||""} 레시피`, text:"Brewlog Note에서 기록한 레시피예요.\nhttps://brewlog-jade.vercel.app" }); }
+                    try { await navigator.share({ files:[file], title:`${recipe.bean||""} 레시피`, text:`Brewlog Note에서 기록한 레시피예요.\n${recipe.isPublic!==false ? recipeLink(recipe.id) : "https://brewlog-jade.vercel.app"}` }); }
                     catch(e) { if(e.name!=="AbortError") throw e; }
                   } else {
                     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${recipe.bean||"recipe"}_brewlog.png`; a.click();

@@ -31,6 +31,7 @@ import { I18N }           from "../constants/localization";
 import { COFFEE_MENUS } from "../constants/coffeeMenus";
 import { useRecipes }   from "../hooks/useRecipes";
 import { loadCurrency } from "../utils/storage";
+import { takePendingRecipe } from "../utils/shareLink";
 import RecipeCard         from "./feed/RecipeCard";
 import RecipeDetailModal  from "./feed/RecipeDetailModal";
 import BrewerProfileModal from "./profile/BrewerProfileModal";
@@ -302,6 +303,32 @@ export default function MainApp({
   const openMyModal= ()  => { window.history.pushState({modal:true},""); setShowMyModalWrapped(true); };
   const openDetail = (r) => { window.history.pushState({modal:true},""); setDetailRecipeWrapped(r); };
 
+  // 공유 링크(?r=)로 들어온 레시피 열기 — App.jsx가 주소에서 옮겨 둔 id를 한 번 꺼냄
+  const [linkMsg, setLinkMsg] = useState("");
+  useEffect(() => {
+    const id = takePendingRecipe();
+    if (!id) return;
+    let cancelled = false;
+    getDoc(doc(db, "recipes", id))
+      .then((snap) => {
+        if (cancelled) return;
+        const r = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+        if (r && (r.isPublic !== false || r.uid === user?.uid)) {
+          window.history.pushState({ modal: true }, "");
+          setDetailRecipeWrapped(r);
+        } else {
+          setLinkMsg(lang === "en" ? "This recipe was deleted or is private." : "삭제됐거나 비공개로 바뀐 레시피예요.");
+        }
+      })
+      .catch(() => { if (!cancelled) setLinkMsg(lang === "en" ? "Couldn't open the shared recipe." : "공유받은 레시피를 열지 못했어요."); });
+    return () => { cancelled = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- 앱이 뜰 때 한 번만
+  useEffect(() => {
+    if (!linkMsg) return;
+    const t = setTimeout(() => setLinkMsg(""), 4000);
+    return () => clearTimeout(t);
+  }, [linkMsg]);
+
   // 뒤로가기 → 모달 닫기
   useEffect(() => {
     // 앱 진입 시 베이스 히스토리 엔트리 1개 확보 (뒤로가기가 앱 밖으로 나가는 것 방지)
@@ -506,6 +533,11 @@ Response format (JSON only): {"tip":"tip in 3 sentences","recipeTitle":"recommen
 
   return (
     <>
+      {linkMsg && (
+        <div role="status" style={{ position:"fixed", top:"16px", left:"50%", transform:"translateX(-50%)", zIndex:3000, padding:"10px 16px", borderRadius:"10px", background:"var(--espresso)", color:"var(--cream)", fontFamily:"'DM Sans',sans-serif", fontSize:"0.82rem", boxShadow:"0 4px 16px rgba(0,0,0,0.2)" }}>
+          {linkMsg}
+        </div>
+      )}
       {/* 공지사항 배너 */}
       {notices.length > 0 && !noticeDismissed && (
         <div className="notice-banner">

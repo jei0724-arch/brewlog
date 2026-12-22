@@ -15,6 +15,7 @@ import { auth, db } from "./config/firebase";
 import { loadBrandsFromDB } from "./utils/storage";
 import AuthScreen from "./components/auth/AuthScreen";
 import MainApp    from "./components/MainApp";
+import { capturePendingRecipe } from "./utils/shareLink";
 import "./styles/global.css";
 
 // ── LangContext (전역 언어 공유) ──────────────────────────────────
@@ -31,7 +32,8 @@ export default function App() {
   const [lang,            setLang]            = useState(
     () => localStorage.getItem("brewlog_lang") || "ko"
   );
-  const [guestMode,       setGuestMode]       = useState(false);
+  // 공유 링크(?r=)로 들어오면 로그인 없이 바로 볼 수 있게 게스트 모드로 시작 (utils/shareLink)
+  const [guestMode,       setGuestMode]       = useState(() => !!capturePendingRecipe());
   const [authDefaultTab,  setAuthDefaultTab]  = useState("login");
 
   // ── 다크 모드 ────────────────────────────────────────────────────
