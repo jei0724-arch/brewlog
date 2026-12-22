@@ -1256,12 +1256,10 @@ export default function RecipeModal({
             </div>
             {(() => {
               const r = FAMOUS_RECIPES.find((x) => x.id === activeFamousId);
-              if (!r || r.kind !== "espresso") return null;
+              if (!r || !r.tip) return null;
               return (
                 <div style={{ marginTop:"8px", padding:"8px 12px", borderRadius:"8px", background:"var(--foam)", border:"1px solid var(--divider)", fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--espresso)", lineHeight:1.6 }}>
-                  {lang === "en"
-                    ? `Breville's guide: start at 18-22 g, aim for 1:2 in 25-30 s (20-40 s can still taste good). ${r.grind.en}. Pick your model above.`
-                    : `브레빌 가이드: 18~22g에서 시작해 1:2를 25~30초에 (20~40초도 괜찮음). ${r.grind.ko}. 머신 모델은 위에서 골라 주세요.`}
+                  {lang === "en" ? r.tip?.en : r.tip?.ko}
                 </div>
               );
             })()}

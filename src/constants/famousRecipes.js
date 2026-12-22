@@ -13,6 +13,9 @@
      — 페이지에 시각이 없는 구간은 범위의 가운데 값을 쓰고 설명에 "약"으로 표시. 온도가 없으면 temp: null
      Breville 에스프레소: breville.com/en-us/blog/coffee-and-espresso/how-to-dial-in-espresso
      (공식은 18~22g · 1:2 · 25~30초 범위만 있음 → 예시로 든 20g→40g, 시간은 범위 가운데 28초. 모델별 숫자는 공식 자료에 없음)
+     La Marzocco: home.lamarzoccousa.com/?p=292458 (18g→36g, 25~35초·예시 30초, 공장 설정 93°C·9bar, 17g 바스켓)
+     · /?p=345674 (같은 18g→36g, 25~35초) · au.lamarzoccohome.com/blog/how-to-use-your-home-espresso-machine (Micra 18~20g→36~40g)
+   ─ 에스프레소 레시피의 tip: 카드를 눌렀을 때 아래에 보이는 조정 안내 (메모 칸은 건드리지 않음)
    ─ kind: "espresso"면 에스프레소 메뉴·머신 브랜드로 채움 (단계 없음), 기본은 핸드드립
    ─ pourStages 형식은 폼과 같음: time = 그 단계 길이(초), amount = 누적 물량(g, 문자열)
    ============================================================ */
@@ -296,6 +299,23 @@ FAMOUS_RECIPES.push({
   dripper: "Espresso machine", machineBrand: "Breville (브레빌)",
   gram: 20, water: 40, temp: null, seconds: 28, timeNote: { ko: "25~30초", en: "25-30 s" },
   grind: { ko: "빠르면 곱게·원두 1~2g 늘리기, 느리면 굵게·조금 줄이기", en: "Fast → finer or +1-2 g; slow → coarser or less" },
+  tip: {
+    ko: "브레빌 가이드: 18~22g에서 시작해 1:2를 25~30초에 (20~40초도 괜찮음). 빠르면 곱게 갈거나 원두 1~2g 늘리기, 느리면 굵게 갈거나 조금 줄이기. 머신 모델은 위에서 골라 주세요.",
+    en: "Breville's guide: start at 18-22 g, aim for 1:2 in 25-30 s (20-40 s can still taste good). Fast → finer or +1-2 g; slow → coarser or a little less. Pick your model above.",
+  },
+  stages: [],
+});
+FAMOUS_RECIPES.push({
+  id: "lamarzocco-espresso", kind: "espresso", author: "La Marzocco",
+  name: { ko: "홈 바리스타 기본 (1:2)", en: "Home barista basic (1:2)" },
+  dripper: "Espresso machine", machineBrand: "La Marzocco (라마르조코)",
+  gram: 18, water: 36, temp: 93, seconds: 30, pressure: 9, basketCapacity: 17,
+  timeNote: { ko: "25~35초", en: "25-35 s" },
+  grind: { ko: "빠르면 곱게, 느리면 굵게", en: "Fast → finer; slow → coarser" },
+  tip: {
+    ko: "라마르조꼬 가이드: 18g → 36g을 25~35초에 (공장 설정 93°C·9bar 그대로). 20초 안에 끝나면 더 곱게, 느리고 쓰면 더 굵게. 리스트레토는 1:1, 룽고는 1:3 이상으로 같은 원두량에서 추출량만 바꿔요. 머신 모델은 위에서 골라 주세요.",
+    en: "La Marzocco's guide: 18 g → 36 g in 25-35 s (factory 93 °C, 9 bar). Under 20 s → finer; slow and bitter → coarser. Ristretto 1:1, lungo 1:3+ with the same dose. Pick your model above.",
+  },
   stages: [],
 });
 
@@ -325,6 +345,9 @@ export function famousToPreset(r) {
       seconds: String(r.seconds),
       infusionSeconds: "0",
       basketSize: "double",
+      ...(r.basketCapacity ? { basketCapacity: String(r.basketCapacity) } : {}),
+      ...(r.temp ? { waterTemp: String(r.temp) } : {}),
+      ...(r.pressure ? { brewPressureBar: String(r.pressure) } : {}),
       pourStages: [],
     };
   }
