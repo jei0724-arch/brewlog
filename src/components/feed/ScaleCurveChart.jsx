@@ -140,7 +140,10 @@ export default function ScaleCurveChart({
 
   // 실시간 현재값 말풍선 위치
   const pillX = Math.min(W - PAD.r - 2, Math.max(PAD.l + 2, x(mainT)));
-  const pillY = Math.max(PAD.t + 2, y(lastW) - 22);
+  // 바닥 근처(인퓨전 중 0g 등)에선 아래쪽 시점 라벨과 겹치지 않게 더 위로
+  const pillUp = Math.max(PAD.t + 2, y(lastW) - (y(lastW) > H - PAD.b - 30 ? 40 : 22));
+  // 목표 라벨 줄(목표선 바로 위)과 겹치면 점 아래로
+  const pillY = target > 0 && Math.abs(pillUp + 7.5 - (y(target) - 6)) < 14 ? y(lastW) + 8 : pillUp;
   const pillText = `${lastW.toFixed(1)}g`;
   const pillW = pillText.length * 5.6 + 10;
 
@@ -281,18 +284,12 @@ export default function ScaleCurveChart({
           {inf > 0 && (
             <g>
               <line x1={x(inf)} x2={x(inf)} y1={PAD.t} y2={H - PAD.b} stroke="#e67e22" strokeWidth="1.2" />
-              <text x={x(inf) + 3} y={infLabelY} fontSize="8.5" fontFamily={font} fill="#e67e22" {...halo}>
-                {en ? "Extract" : "추출"} {fmtT(inf)}
-              </text>
             </g>
           )}
           {dropMark != null && (
             <g>
               <line x1={x(dropMark)} x2={x(dropMark)} y1={PAD.t} y2={H - PAD.b} stroke="#2980b9" strokeWidth="1" strokeDasharray="2 2" />
               <circle cx={x(dropMark)} cy={y(0)} r="2.5" fill="#2980b9" />
-              <text x={x(dropMark) + 3} y={dropLabelY} fontSize="8.5" fontFamily={font} fill="#2980b9" {...halo}>
-                {en ? "drop" : "첫 방울"} {dropMark.toFixed(1)}{en ? "s" : "초"}
-              </text>
             </g>
           )}
           {cmpInf > 0 && compare && Math.abs(cmpInf - inf) >= 0.5 && (
@@ -314,6 +311,17 @@ export default function ScaleCurveChart({
             {mainPath && <path d={mainPath} fill="none" stroke={MAIN} strokeWidth="2.3" strokeLinejoin="round" strokeLinecap="round" />}
           </g>
 
+          {/* 시점 라벨은 곡선 위 레이어에 (선에 가려지지 않게) */}
+          {inf > 0 && (
+            <text x={x(inf) + 3} y={infLabelY} fontSize="8.5" fontFamily={font} fill="#e67e22" {...halo}>
+              {en ? "Extract" : "추출"} {fmtT(inf)}
+            </text>
+          )}
+          {dropMark != null && (
+            <text x={x(dropMark) + 3} y={dropLabelY} fontSize="8.5" fontFamily={font} fill="#2980b9" {...halo}>
+              {en ? "drop" : "첫 방울"} {dropMark.toFixed(1)}{en ? "s" : "초"}
+            </text>
+          )}
           {guideOn && (
             <g>
               {/* 가이드와 현재 무게 사이 차이 막대 */}
