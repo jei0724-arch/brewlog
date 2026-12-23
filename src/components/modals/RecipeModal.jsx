@@ -709,8 +709,11 @@ export default function RecipeModal({
     setActiveRecentId(r.id);
   };
 
-  // ── 비교 기준 곡선: 불러온 기록 > 같은 메뉴의 가장 최근 내 기록 (저울 곡선이 있는 것) ──
+  // ── 비교 기준 곡선: 복사해 온 레시피(가이드) > 불러온 기록 > 같은 메뉴의 가장 최근 내 기록 (저울 곡선이 있는 것) ──
+  const guideRecipe = isCopy && editTarget?.scaleCurve?.weights?.length > 1
+    && (!selectedMenu || !editTarget.menuId || editTarget.menuId === selectedMenu) ? editTarget : null;
   const referenceRecipe = (() => {
+    if (guideRecipe) return guideRecipe;
     if (!selectedMenu || !user?.uid) return null;
     const hasCurve = (r) => r?.scaleCurve?.weights?.length > 1;
     const applied = recipes.find((r) => r.id === activeRecentId);
@@ -719,7 +722,9 @@ export default function RecipeModal({
       .filter((r) => r.uid === user.uid && r.menuId === selectedMenu && hasCurve(r) && r.id !== editTarget?.id)
       .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0))[0] || null;
   })();
-  const referenceLabel = referenceRecipe
+  const referenceLabel = guideRecipe
+    ? `${lang === "en" ? "Guide" : "가이드"}${guideRecipe._guideAuthor ? ` · ${guideRecipe._guideAuthor}` : ""}`
+    : referenceRecipe
     ? `${lang === "en" ? "Last" : "지난"} · ${referenceRecipe.bean || ""} ${referenceRecipe.createdAt?.toDate?.()?.toLocaleDateString(lang === "en" ? "en-US" : "ko-KR", { month: "numeric", day: "numeric" }) || ""}`.trim()
     : "";
 

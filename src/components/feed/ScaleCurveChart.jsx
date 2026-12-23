@@ -12,6 +12,8 @@
      curve.firstDrop(초): 첫 방울 시점 — 드로다운은 그 앞을 회색 띠로, 에스프레소 등은 파란 세로선으로
    ─ 유량(g/s): 약 2초 창의 무게 변화로 계산하고 살짝 다듬어 오른쪽 축에 파란 선으로 (showFlow)
    ─ 요약 줄: 시간 / 무게 / 유량(실시간은 현재, 끝나면 평균) / 최대 유량 — 비교 중엔 CurveDiff가 대신
+   ─ live + compare: 비교 곡선을 "가이드"로 — 지금 시점의 가이드 위치에 점, 현재 무게와의 차이를 요약 줄에 (앞서/뒤처짐)
+   ─ 인퓨전 끝·첫 방울 라벨은 아래쪽에 두고, 시점이 가까우면 위아래로 쌓아 겹치지 않게
    ─ recharts 없이 SVG로 직접 그림 (번들 크기 절약)
    ============================================================ */
 import { useState, useRef, useId } from "react";
@@ -104,6 +106,12 @@ export default function ScaleCurveChart({
   const bands = ends.map((end, i) => ({ from: i ? ends[i - 1] : 0, to: end, n: i + 1 })).filter((b) => b.from < totalT);
 
   const lastW = weights.length ? weights[weights.length - 1] : 0;
+  // 가이드(실시간 비교): 지금 시점의 가이드 무게 — 가이드가 먼저 끝났으면 마지막 값
+  const guideOn = live && cmpW.length > 1 && weights.length > 0;
+  const guideW = guideOn ? (valueAt(compare, mainT) ?? cmpW[cmpW.length - 1]) : null;
+  const guideDiff = guideOn ? lastW - guideW : 0;
+  const guideTol = Math.max(3, (guideW || 0) * 0.05); // ±5% (최소 3g) 안쪽이면 "맞춰 가는 중"
+  const guideColor = Math.abs(guideDiff) <= guideTol ? TGT : "#d35400";
   const nowFlow = flows.length ? flows[flows.length - 1] : 0;
   const hMain = hover != null ? valueAt(curve, hover) : null;
   const hCmp  = hover != null && compare ? valueAt(compare, hover) : null;
@@ -114,7 +122,14 @@ export default function ScaleCurveChart({
 
   // 요약 줄
   const st = !live ? curveStats(curve) : null;
-  const statCells = weights.length > 1 && !compare ? [
+  const statCells = guideOn ? [
+    { k: en ? "Time" : "시간", v: fmtT(mainT) },
+    { k: en ? "Weight" : "무게", v: `${lastW.toFixed(1)}`, u: "g" },
+    { k: en ? `Guide ${Math.round(guideW)}g` : `가이드 ${Math.round(guideW)}g`,
+      v: Math.abs(guideDiff) < 0.5 ? "±0" : `${guideDiff > 0 ? "+" : ""}${guideDiff.toFixed(0)}`, u: "g", c: guideColor,
+      s: Math.abs(guideDiff) <= guideTol ? (en ? "on track" : "잘 맞음") : guideDiff > 0 ? (en ? "ahead" : "빠름") : (en ? "behind" : "느림") },
+    showFlowAxis && { k: en ? "Flow now" : "현재 유량", v: nowFlow.toFixed(1), u: "g/s", c: FLOW },
+  ].filter(Boolean) : weights.length > 1 && !compare ? [
     { k: en ? "Time" : "시간", v: fmtT(mainT) },
     { k: live ? (en ? "Weight" : "무게") : (en ? "Final" : "최종"), v: `${lastW.toFixed(1)}`, u: "g" },
     showFlowAxis && (live
@@ -130,6 +145,11 @@ export default function ScaleCurveChart({
   const pillW = pillText.length * 5.6 + 10;
 
   const axisTxt = { fontSize: 8.5, fontFamily: font, fill: "var(--muted)" };
+  // 선 위에 얹는 라벨: 배경색 테두리로 선과 겹쳐도 읽히게
+  const halo = { stroke: "var(--cream)", strokeWidth: 3, strokeLinejoin: "round", paintOrder: "stroke" };
+  // 인퓨전 끝·첫 방울 라벨: 둘 다 아래쪽, 가까우면(60px 안) 첫 방울을 한 줄 위로
+  const infLabelY = H - PAD.b - 4;
+  const dropLabelY = dropMark != null && inf > 0 && Math.abs(x(dropMark) - x(inf)) < 60 ? infLabelY - 11 : infLabelY;
 
   return (
     <div style={{ marginBottom: "12px", width: "100%" }}>
@@ -158,6 +178,7 @@ export default function ScaleCurveChart({
               <div style={{ fontFamily: font, fontSize: "0.92rem", fontWeight: 700, color: c.c || "var(--espresso)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", lineHeight: 1.25 }}>
                 {c.v}{c.u && <span style={{ fontSize: "0.58rem", fontWeight: 500, color: "var(--muted)", marginLeft: "1px" }}>{c.u}</span>}
               </div>
+              {c.s && <div style={{ fontFamily: font, fontSize: "0.54rem", fontWeight: 700, color: c.c, lineHeight: 1.1 }}>{c.s}</div>}
             </div>
           ))}
         </div>
@@ -233,7 +254,7 @@ export default function ScaleCurveChart({
           {drop > 0 && (
             <g>
               <rect x={x(0)} y={PAD.t} width={Math.max(0, x(drop) - x(0))} height={plotH} fill="var(--steam)" opacity="0.5" />
-              <text x={x(drop) + 3} y={PAD.t + 10} fontSize="8.5" fontFamily={font} fill="var(--muted)">
+              <text x={x(drop) + 3} y={PAD.t + 10} fontSize="8.5" fontFamily={font} fill="var(--muted)" {...halo}>
                 {en ? "first drop" : "첫 방울"} {fmtT(drop)}
               </text>
             </g>
@@ -260,16 +281,16 @@ export default function ScaleCurveChart({
           {inf > 0 && (
             <g>
               <line x1={x(inf)} x2={x(inf)} y1={PAD.t} y2={H - PAD.b} stroke="#e67e22" strokeWidth="1.2" />
-              <text x={x(inf) + 3} y={H - PAD.b - 4} fontSize="8.5" fontFamily={font} fill="#e67e22">
+              <text x={x(inf) + 3} y={infLabelY} fontSize="8.5" fontFamily={font} fill="#e67e22" {...halo}>
                 {en ? "Extract" : "추출"} {fmtT(inf)}
               </text>
             </g>
           )}
           {dropMark != null && (
             <g>
-              <line x1={x(dropMark)} x2={x(dropMark)} y1={PAD.t + 14} y2={H - PAD.b} stroke="#2980b9" strokeWidth="1" strokeDasharray="2 2" />
+              <line x1={x(dropMark)} x2={x(dropMark)} y1={PAD.t} y2={H - PAD.b} stroke="#2980b9" strokeWidth="1" strokeDasharray="2 2" />
               <circle cx={x(dropMark)} cy={y(0)} r="2.5" fill="#2980b9" />
-              <text x={x(dropMark) + 3} y={PAD.t + 22} fontSize="8.5" fontFamily={font} fill="#2980b9">
+              <text x={x(dropMark) + 3} y={dropLabelY} fontSize="8.5" fontFamily={font} fill="#2980b9" {...halo}>
                 {en ? "drop" : "첫 방울"} {dropMark.toFixed(1)}{en ? "s" : "초"}
               </text>
             </g>
@@ -288,11 +309,18 @@ export default function ScaleCurveChart({
           <g clipPath={`url(#cp${uid})`}>
             {flowArea && <path d={flowArea} fill={`url(#cf${uid})`} />}
             {flowPath && <path d={flowPath} fill="none" stroke={FLOW} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" opacity="0.9" />}
-            {cmpPath && <path d={cmpPath} fill="none" stroke={CMP} strokeWidth="1.8" strokeDasharray="5 4" strokeLinejoin="round" opacity="0.9" />}
+            {cmpPath && <path d={cmpPath} fill="none" stroke={CMP} strokeWidth={guideOn ? 2.2 : 1.8} strokeDasharray="5 4" strokeLinejoin="round" opacity="0.9" />}
             {areaPath && <path d={areaPath} fill={`url(#cw${uid})`} />}
             {mainPath && <path d={mainPath} fill="none" stroke={MAIN} strokeWidth="2.3" strokeLinejoin="round" strokeLinecap="round" />}
           </g>
 
+          {guideOn && (
+            <g>
+              {/* 가이드와 현재 무게 사이 차이 막대 */}
+              <line x1={x(mainT)} x2={x(mainT)} y1={y(guideW)} y2={y(lastW)} stroke={guideColor} strokeWidth="3" strokeOpacity="0.35" strokeLinecap="round" />
+              <circle cx={x(mainT)} cy={y(guideW)} r="4" fill="var(--cream)" stroke={CMP} strokeWidth="2" />
+            </g>
+          )}
           {live && weights.length > 0 && (
             <g>
               <line x1={x(mainT)} x2={x(mainT)} y1={PAD.t} y2={H - PAD.b} stroke="#27ae60" strokeOpacity="0.5" strokeWidth="1" />

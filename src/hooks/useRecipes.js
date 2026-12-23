@@ -318,7 +318,8 @@ export function useRecipes(user, { onRequireAuth } = {}) {
   // ── handleCopyRecipe — 복사 후 편집 폼에 넘길 초기값 반환 ───────
   const buildCopyPayload = useCallback((recipe) => {
     const { id, uid, author, createdAt, updatedAt, likedBy, isImported, ...rest } = recipe;
-    return { ...rest, _isCopy: true };
+    // _guideAuthor: 복사해 온 레시피의 저울 곡선을 "가이드"로 보여줄 때 이름 표시용 (저장은 안 됨)
+    return { ...rest, _isCopy: true, _guideAuthor: author || "" };
   }, []);
 
   // ── filtered — 현재 탭/검색/태그 기준으로 파생 ──────────────────
