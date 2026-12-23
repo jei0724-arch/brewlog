@@ -7,18 +7,22 @@
    ─ 화면에 뜨면 enableAutoConnect() → 전에 연결했던 저울을 버튼 없이 자동 연결
    ─ offset: 추출 중이면 붓기 시작 때의 무게를 빼서 "부은 물의 양"으로 표시
    ─ 지원 저울 목록(SupportedScales): utils/scale/drivers.js의 DRIVERS로 그림 (베타 표시 포함)
+   ─ 연결 실패: 원인별 안내(useScale errorKind) + 앱에선 "블루투스 설정 열기"/"앱 권한 설정 열기" 버튼
+   ─ 타이머 화면(기본)은 간단하게: 자동 연결 설정·지원 목록 같은 도움말은 장비 탭의 ScaleSetupCard로 옮김
+     (setup 이 true면 설정 카드 안에서 쓰는 것 — 이때만 아래 도움말 링크를 숨김)
    ============================================================ */
 import { useEffect, useState } from "react";
 import { DRIVERS } from "../../utils/scale/drivers";
 import {
-  useScale, isScaleSupported, canAutoConnect, connectScale, disconnectScale, tareScale, enableAutoConnect,
+  useScale, isScaleSupported, connectScale, disconnectScale, tareScale, enableAutoConnect,
+  isNativeApp, openBluetoothSettings, openAppSettings,
 } from "../../hooks/useScale";
 
 const font = "'DM Sans',sans-serif";
 const FLAG_URL = "chrome://flags/#enable-web-bluetooth-new-permissions-backend";
 
 // getDevices()가 꺼진 Chrome: 앱을 새로 열 때 자동 연결이 안 됨 → 켜는 방법 안내 (chrome:// 주소는 링크로 못 열어 복사)
-function AutoConnectHelp({ en }) {
+export function AutoConnectHelp({ en }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -50,7 +54,7 @@ function AutoConnectHelp({ en }) {
 }
 
 // 지원하는 저울 목록 — 실기 확인 전 브랜드는 "베타"
-function SupportedScales({ en }) {
+export function SupportedScales({ en }) {
   const [open, setOpen] = useState(false);
   return (
     <div style={{ fontFamily: font, fontSize: "0.62rem", color: "var(--muted)", marginTop: "4px" }}>
@@ -77,7 +81,7 @@ function SupportedScales({ en }) {
   );
 }
 
-export default function ScalePanel({ lang, offset = null }) {
+export default function ScalePanel({ lang, offset = null, setup = false }) {
   const s = useScale();
   const en = lang === "en";
   useEffect(() => (isScaleSupported ? enableAutoConnect() : undefined), []);
@@ -120,7 +124,6 @@ export default function ScalePanel({ lang, offset = null }) {
             {en ? "Tap to pick a different scale" : "다른 저울을 쓰려면 눌러서 직접 고르세요"}
           </div>
         )}
-        {!connecting && !canAutoConnect && <AutoConnectHelp en={en} />}
         {!connecting && (
           <button type="button" onClick={() => connectScale({ lang, showAll: true })}
             style={{ background: "none", border: "none", color: "var(--muted)", fontFamily: font, fontSize: "0.64rem", textDecoration: "underline", cursor: "pointer", marginTop: "4px" }}>
@@ -128,9 +131,25 @@ export default function ScalePanel({ lang, offset = null }) {
           </button>
         )}
         {s.error && (
-          <div style={{ fontFamily: font, fontSize: "0.7rem", color: "#c0392b", marginTop: "4px" }}>{s.error}</div>
+          <div role="alert" style={{ textAlign: "left", fontFamily: font, fontSize: "0.7rem", lineHeight: 1.5, color: "#c0392b", marginTop: "6px", padding: "7px 10px", background: "#fdf0ee", borderRadius: "8px" }}>
+            {s.error}
+            {isNativeApp && (s.errorKind === "bt-off" || s.errorKind === "permission" || s.errorKind === "location") && (
+              <div style={{ marginTop: "5px" }}>
+                <button type="button" onClick={s.errorKind === "bt-off" ? openBluetoothSettings : openAppSettings}
+                  style={{ ...smallBtn, color: "#c0392b", borderColor: "#e6b0aa", background: "var(--foam)" }}>
+                  {s.errorKind === "bt-off"
+                    ? (en ? "Open Bluetooth settings" : "블루투스 설정 열기")
+                    : (en ? "Open app settings" : "앱 권한 설정 열기")}
+                </button>
+              </div>
+            )}
+          </div>
         )}
-        {!connecting && <SupportedScales en={en} />}
+        {!connecting && !setup && (
+          <div style={{ fontFamily: font, fontSize: "0.6rem", color: "var(--muted)", marginTop: "3px" }}>
+            {en ? "Trouble connecting? See Equipment › Bluetooth scale." : "연결이 어렵다면 장비 탭 › 블루투스 저울에서 미리 연결해 보세요."}
+          </div>
+        )}
       </div>
     );
   }

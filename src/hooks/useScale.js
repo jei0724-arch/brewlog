@@ -13,13 +13,20 @@
    ─ 자동 연결: 한 번 연결을 허락한 저울은 getDevices()로 다시 찾아 버튼 없이 연결
      (타이머 화면이 떠 있는 동안 저울이 켜질 때까지 계속 시도, 끊기면 다시 시도).
      사용자가 "연결 해제"를 누르면 그 세션에선 멈춤
+   ─ 연결 실패 원인별 안내: errorKind = bt-off | permission | location | blocked | busy | unsupported
+     (웹은 실패 뒤 getAvailability()로 블루투스 꺼짐을 한 번 더 확인 — 미리 막지는 않음: 잘못 false를 주는 기기 대비)
    ─ 저장: localStorage "brewlog.scale.lastId" = 마지막으로 연결한 기기 id
    ============================================================ */
 import { useSyncExternalStore } from "react";
 import { ALL_SERVICES, ALL_NAME_PREFIXES, driversFor, initFrames, isKnownScaleName } from "../utils/scale/drivers";
 import {
-  isNativeApp, nativeFindScale, nativeKnownScale, nativeConnect, nativeSubscribe, nativeSend, nativeDisconnect,
+  isNativeApp, nativeFindScale, nativeKnownScale, nativeConnect, nativeSubscribe, nativeSend, nativeDisconnect, nativeOpenSettings,
 } from "../utils/scale/nativeBle";
+
+export { isNativeApp };
+// 오류 안내 버튼: 앱에서만 설정 화면을 열 수 있음
+export const openBluetoothSettings = () => nativeOpenSettings("bluetooth");
+export const openAppSettings = () => nativeOpenSettings("app");
 
 const hasWebBluetooth =
   typeof navigator !== "undefined" && !!navigator.bluetooth && window.isSecureContext;
@@ -34,6 +41,7 @@ const initial = {
   flow: 0,
   battery: null,
   error: "",
+  errorKind: "", // 실패 원인 (안내 버튼 고르기용)
   updatedAt: 0,
   auto: false, // 지금 연결 시도가 자동 연결인지 (안내 문구용)
 };
@@ -120,18 +128,58 @@ function onDisconnected() {
   scheduleAuto(2000); // 저울이 꺼졌다 켜지거나 멀어졌다 돌아오면 다시 붙음
 }
 
-function friendlyError(err, lang) {
-  const en = lang === "en";
-  if (err?.name === "NotFoundError") return ""; // 사용자가 선택 창을 닫음
-  if (/cancel/i.test(err?.message || "")) return ""; // 앱: 기기 목록을 닫음
-  if (err?.name === "SecurityError") return en ? "Bluetooth is blocked on this page." : "이 페이지에서 블루투스 사용이 막혀 있어요.";
-  if (err?.message === "unsupported") {
-    return en ? "This device isn't a supported scale." : "지원하는 저울이 아니에요.";
+// 실패 원인 판별 → { kind, msg }. 선택 창을 닫은 경우는 kind "" (아무 안내 안 함)
+async function diagnose(err) {
+  const name = err?.name || "";
+  const m = String(err?.message || "");
+  if (m === "bt-off" || /adapter not available|not enabled|bluetooth.*(off|disabled)|powered off/i.test(m)) return "bt-off";
+  if (name === "NotFoundError" && /globally disabled/i.test(m)) return "blocked";
+  if (name === "NotFoundError" || /cancel/i.test(m)) {
+    // 선택 창을 닫았을 수도, 목록이 비어 닫았을 수도 → 블루투스가 꺼져 있었는지만 확인
+    if (!isNativeApp && navigator.bluetooth?.getAvailability) {
+      const on = await navigator.bluetooth.getAvailability().catch(() => true);
+      if (!on) return "bt-off";
+    }
+    return "";
   }
-  return en
-    ? "Couldn't connect. Close the scale's own app and turn the scale off and on."
-    : "연결하지 못했어요. 저울 전용 앱을 닫고 저울을 껐다 켠 뒤 다시 시도해 주세요.";
+  if (m === "unsupported") return "unsupported";
+  if (/location/i.test(m)) return "location";
+  if (name === "NotAllowedError" || /permission|not authori[sz]ed|unauthori[sz]ed/i.test(m)) return "permission";
+  if (name === "SecurityError") return "blocked";
+  return "busy"; // GATT 연결 실패·시간 초과 — 대개 전용 앱이 붙잡고 있거나 저울이 멀거나 꺼짐
 }
+
+const ERROR_TEXT = {
+  "bt-off": [
+    "휴대폰(PC)의 블루투스가 꺼져 있어요. 블루투스를 켠 뒤 다시 눌러 주세요.",
+    "Bluetooth is off on this device. Turn it on and try again.",
+  ],
+  permission: [
+    isNativeApp
+      ? "블루투스(근처 기기) 권한이 꺼져 있어요. 앱 설정 › 권한에서 '근처 기기'를 허용해 주세요."
+      : "블루투스 권한이 막혀 있어요. 주소창 왼쪽 아이콘 › 사이트 설정에서 블루투스를 허용하고, 안드로이드라면 설정 › 애플리케이션 › Chrome › 권한 › '근처 기기'도 허용해 주세요.",
+    isNativeApp
+      ? "Bluetooth (Nearby devices) permission is off. Allow it in the app settings."
+      : "Bluetooth is blocked. Allow it in the site settings (icon left of the address bar), and on Android also allow Chrome the 'Nearby devices' permission.",
+  ],
+  location: [
+    "이 안드로이드 버전은 저울을 찾을 때 위치(GPS)가 켜져 있어야 해요. 위치를 켠 뒤 다시 눌러 주세요.",
+    "This Android version needs Location turned on to find the scale. Turn it on and try again.",
+  ],
+  blocked: [
+    "이 브라우저에서는 블루투스가 막혀 있어요. 안드로이드 Chrome 또는 PC Chrome·Edge에서 열어 주세요.",
+    "Bluetooth is blocked in this browser. Open the app in Chrome (Android) or Chrome/Edge (PC).",
+  ],
+  unsupported: [
+    "지원하는 저울이 아니에요. '지원하는 저울 보기'에서 목록을 확인해 주세요.",
+    "This device isn't a supported scale. Check the supported scale list.",
+  ],
+  busy: [
+    "저울에 연결하지 못했어요. 저울 전용 앱(타이모어 등)이 켜져 있으면 완전히 닫고, 저울을 껐다 켠 뒤 가까이에서 다시 눌러 주세요.",
+    "Couldn't connect. Fully close the scale's own app, turn the scale off and on, and try again up close.",
+  ],
+};
+const errorText = (kind, lang) => (kind ? ERROR_TEXT[kind][lang === "en" ? 1 : 0] : "");
 
 // showAll: 기본 필터로 저울이 목록에 안 보일 때, 주변 기기 전체를 보여주는 대체 경로
 export async function connectScale({ showAll = false, lang = "ko" } = {}) {
@@ -139,7 +187,7 @@ export async function connectScale({ showAll = false, lang = "ko" } = {}) {
   if (state.status === "connecting" && !state.auto) return;
   clearTimeout(autoTimer);
   connectGen += 1;
-  setState({ status: "connecting", error: "", auto: false });
+  setState({ status: "connecting", error: "", errorKind: "", auto: false });
   try {
     if (isNativeApp) {
       await attach(await nativeFindScale({ showAll }));
@@ -157,7 +205,8 @@ export async function connectScale({ showAll = false, lang = "ko" } = {}) {
     await attach(await navigator.bluetooth.requestDevice(options));
   } catch (err) {
     cleanupFailed();
-    setState({ ...initial, error: friendlyError(err, lang) });
+    const kind = await diagnose(err);
+    setState({ ...initial, error: errorText(kind, lang), errorKind: kind });
   }
 }
 
@@ -238,7 +287,7 @@ async function attach(dev) {
   try { localStorage.setItem(LAST_ID_KEY, id); } catch { /* 저장소 막힘 */ }
   setState({
     status: "connected", deviceName: name || link.driver.label, brand: link.driver.label,
-    beta: link.driver.beta, error: "", auto: false,
+    beta: link.driver.beta, error: "", errorKind: "", auto: false,
   });
 }
 

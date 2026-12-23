@@ -20,6 +20,7 @@ import {
   fetchUsdRate, formatPrice, formatPricePerG, formatCostPerCup,
 } from "../../utils/storage";
 import { BrandInput } from "../ui";
+import ScaleSetupCard from "../recipes/ScaleSetupCard";
 
 // ── 문자열 유사도 (위키 검색용 — CoffeeWiki.jsx의 similar()와 동일 로직) ──
 function similarBeanName(a, b) {
@@ -193,6 +194,9 @@ export function EquipmentVault({ user, lang, showModal, setShowModal }) {
 
   return (
     <div>
+      {/* 블루투스 저울: 추출 전에 미리 연결·확인 */}
+      <ScaleSetupCard lang={lang} />
+
       {loading && (
         <div style={{ display:"flex", justifyContent:"center", padding:"48px 0", color:"var(--muted)", gap:"8px", fontSize:"0.85rem" }}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style={{ animation:"spin 1s linear infinite" }}><circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.8" strokeDasharray="12 26" strokeLinecap="round"/></svg>

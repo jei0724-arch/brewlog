@@ -6,6 +6,9 @@
    ─ 플러그인은 앱 안에서만 동적 import (웹 번들 크기에 영향 없음)
    ─ 저울 찾기: 4초 동안 주변을 훑어 지원 브랜드 이름(또는 지원 서비스)인 기기 중
      신호가 가장 센 것을 바로 고름 → 못 찾으면 기기 목록에서 직접 고르기
+   ─ 블루투스가 꺼져 있으면(안드로이드) 시스템 "블루투스를 켤까요?" 창을 먼저 띄움 → 그래도 꺼져 있으면 "bt-off" 오류
+   ─ 안드로이드 12+는 위치 권한 없이 스캔(androidNeverForLocation — AndroidManifest의 neverForLocation과 짝)
+   ─ nativeOpenSettings: 블루투스 설정 / 앱 권한 설정 화면 열기 (오류 안내 버튼용)
    ─ 자동 연결: 지난번 deviceId를 getDevices([id])로 다시 불러 연결 (iOS는 앱마다 id 고정)
    ============================================================ */
 import { ALL_SERVICES, isKnownScaleName } from "./drivers";
@@ -22,7 +25,7 @@ let current = null; // 연결된 deviceId
 async function client() {
   if (!ble) ({ BleClient: ble } = await import("@capacitor-community/bluetooth-le"));
   if (!ready) {
-    await ble.initialize(); // iOS: 처음 한 번 블루투스 권한 창
+    await ble.initialize({ androidNeverForLocation: true }); // iOS·안드로이드: 처음 한 번 블루투스 권한 창
     ready = true;
   }
   return ble;
@@ -42,9 +45,25 @@ function scanForScale(c) {
   });
 }
 
+// 블루투스가 꺼져 있으면 켜 달라고 요청 (안드로이드: 시스템 창 / iOS: 요청 불가 → 바로 bt-off)
+async function ensureEnabled(c) {
+  if (await c.isEnabled().catch(() => true)) return;
+  try { await c.requestEnable(); } catch { /* iOS 미지원 또는 사용자가 거절 */ }
+  if (!(await c.isEnabled().catch(() => true))) throw new Error("bt-off");
+}
+
+export async function nativeOpenSettings(kind) {
+  try {
+    const c = await client();
+    if (kind === "bluetooth") await c.openBluetoothSettings();
+    else await c.openAppSettings();
+  } catch { /* 지원 안 하는 플랫폼 */ }
+}
+
 // showAll: 자동으로 못 찾을 때 주변 기기 전체 목록에서 직접 고르기
 export async function nativeFindScale({ showAll = false } = {}) {
   const c = await client();
+  await ensureEnabled(c);
   if (!showAll) {
     const found = await scanForScale(c);
     if (found) return found;
