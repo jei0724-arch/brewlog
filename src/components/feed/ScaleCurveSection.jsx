@@ -59,7 +59,7 @@ export default function ScaleCurveSection({ recipe, allRecipes = [], currentUid,
           <div style={{ fontFamily: font, fontSize: "0.68rem", color: "var(--muted)", marginBottom: "6px" }}>
             {en ? "Compare with another brew" : "다른 기록과 비교"}
           </div>
-          <div style={{ display: "flex", gap: "6px", overflowX: "auto", scrollbarWidth: "none", paddingBottom: "2px" }}>
+          <div className="hscroll" style={{ display: "flex", gap: "6px", overflowX: "auto", scrollbarWidth: "none", paddingBottom: "2px" }}>
             <button type="button" onClick={() => setPicked(null)} style={chip(!other)}>
               {en ? "None" : "비교 안 함"}
             </button>

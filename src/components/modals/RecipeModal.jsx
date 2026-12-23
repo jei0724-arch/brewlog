@@ -1238,7 +1238,7 @@ export default function RecipeModal({
                 );
               })}
             </div>
-            <div style={{ display:"flex", gap:"8px", overflowX:"auto", paddingBottom:"2px", scrollbarWidth:"none" }}>
+            <div className="hscroll" style={{ display:"flex", gap:"8px", overflowX:"auto", paddingBottom:"2px", scrollbarWidth:"none", scrollSnapType:"x proximity", WebkitMaskImage:"linear-gradient(to right, #000 88%, transparent)", maskImage:"linear-gradient(to right, #000 88%, transparent)", paddingRight:"28px" }}>
               {FAMOUS_RECIPES.filter((r) => famousGroup === "all" || BREWER_GROUPS.find((g) => g.key === famousGroup)?.test(r.dripper)).map((r) => {
                 const active = activeFamousId === r.id;
                 return (
@@ -1257,14 +1257,14 @@ export default function RecipeModal({
                       applyPreset(famousToPreset(r));
                       setActiveFamousId(r.id); setActivePresetId(null); setActiveRecentId(null);
                     }}
-                    style={{ flex:"0 0 auto", maxWidth:"260px", minHeight:"52px", padding:"8px 12px", borderRadius:"10px", textAlign:"left", cursor:"pointer",
+                    style={{ flex:"0 0 auto", maxWidth:"260px", minHeight:"52px", padding:"8px 12px", borderRadius:"10px", textAlign:"left", cursor:"pointer", scrollSnapAlign:"start",
                       border:`1px solid ${active ? "var(--espresso)" : "var(--steam)"}`,
                       background: active ? "var(--espresso)" : "var(--foam)",
                       color: active ? "var(--cream)" : "var(--espresso)", fontFamily:"'DM Sans',sans-serif", transition:"all 0.15s" }}>
                     <div style={{ fontSize:"0.8rem", fontWeight:600, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>
                       {r.author} · {lang === "en" ? r.name.en : r.name.ko}
                     </div>
-                    <div style={{ fontSize:"0.7rem", opacity:0.7, whiteSpace:"nowrap", marginTop:"2px" }}>
+                    <div style={{ fontSize:"0.7rem", opacity:0.7, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis", marginTop:"2px" }}>
                       {r.kind === "espresso" ? (lang === "en" ? "Espresso" : "에스프레소") : r.dripper} · {r.gram}g{r.water ? ` → ${r.water}g` : ""}{r.temp ? ` · ${r.temp}°C` : ""}{r.timeNote ? ` · ${lang === "en" ? r.timeNote.en : r.timeNote.ko}` : ""}
                     </div>
                   </button>
@@ -1291,7 +1291,7 @@ export default function RecipeModal({
                 <div style={{ fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", color:"var(--muted)", fontWeight:600, marginBottom:"8px" }}>
                   {lang === "en" ? "Start from a recent brew" : "최근 기록에서 이어 쓰기"}
                 </div>
-                <div style={{ display:"flex", gap:"8px", overflowX:"auto", paddingBottom:"2px", scrollbarWidth:"none" }}>
+                <div className="hscroll" style={{ display:"flex", gap:"8px", overflowX:"auto", paddingBottom:"2px", scrollbarWidth:"none" }}>
                   {recentRecipes.map((r) => {
                     const active = activeRecentId === r.id;
                     const m = COFFEE_MENUS.find((x) => x.id === r.menuId);

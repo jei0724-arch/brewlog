@@ -396,7 +396,7 @@ export default function PourTimer({
         {mode === "scheduled" && (phase === "running" || phase === "done") ? (
           <>
             {/* 알약 바 */}
-            <div style={{ display: "flex", gap: "6px", overflowX: "auto", paddingBottom: "6px", marginBottom: "10px" }}>
+            <div className="hscroll" style={{ display: "flex", gap: "6px", overflowX: "auto", paddingBottom: "6px", marginBottom: "10px" }}>
               {plannedStages.map((s, i) => {
                 const isDone    = i < stagesFired || phase === "done";
                 const isCurrent = phase === "running" && i === stagesFired && !scheduleDone;

@@ -240,6 +240,8 @@ export default function MainApp({
   useEffect(() => {
     const onStart = (e) => {
       if (document.querySelector(".modal-backdrop")) return;
+      // 가로로 밀어 보는 줄 안에서 시작한 스와이프는 그 줄의 스크롤 — 탭 넘기기로 쓰지 않음
+      if (e.target?.closest?.(".hscroll, .bookmark-tab")) return;
       touchStartX.current = e.touches[0].clientX;
       touchStartY.current = e.touches[0].clientY;
     };
@@ -700,7 +702,7 @@ Response format (JSON only): {"tip":"tip in 3 sentences","recipeTitle":"recommen
               </div>
               {user && <div style={{ width:"1px", height:"20px", background:"var(--divider)", flexShrink:0 }}/>}
               {user && (
-                <div style={{ display:"flex", gap:"4px", overflowX:"auto", WebkitOverflowScrolling:"touch", scrollbarWidth:"none", flexShrink:1 }}>
+                <div className="hscroll" style={{ display:"flex", gap:"4px", overflowX:"auto", WebkitOverflowScrolling:"touch", scrollbarWidth:"none", flexShrink:1 }}>
                   {/* 내 레시피 */}
                   <button className={`bookmark-tab-btn ${feedTab==="mine"&&!showRanking?"active":""}`}
                     onClick={()=>{ goToTab("mine"); setMyRecipesOnly(false); setFilterAuthor(null); setShowRanking(false); }}>
@@ -746,7 +748,7 @@ Response format (JSON only): {"tip":"tip in 3 sentences","recipeTitle":"recommen
             <div style={{ borderTop:"1px solid var(--divider)", paddingTop:"10px", width:"100%", boxSizing:"border-box", marginTop:"10px" }}>
               {feedTab==="beans" ? (
                 <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:"8px" }}>
-                  <div style={{ display:"flex", gap:"5px", flexWrap:"nowrap", overflowX:"auto", WebkitOverflowScrolling:"touch", scrollbarWidth:"none" }}>
+                  <div className="hscroll" style={{ display:"flex", gap:"5px", flexWrap:"nowrap", overflowX:"auto", WebkitOverflowScrolling:"touch", scrollbarWidth:"none" }}>
                     {[["all",lang==="en"?"All":"전체"],["open",t.beanOpen],["sealed",t.beanSealed]].map(([v,lbl])=>(
                       <button key={v} onClick={()=>setBeanFilterStatus(v)}
                         style={{ padding:"5px 12px", border:"1px solid", borderRadius:"20px", cursor:"pointer", fontFamily:"'DM Sans',sans-serif", fontSize:"0.72rem", whiteSpace:"nowrap", flexShrink:0, transition:"all 0.15s", lineHeight:1,

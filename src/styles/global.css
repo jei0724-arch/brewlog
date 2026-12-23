@@ -1786,6 +1786,8 @@ textarea:focus { border-color: var(--latte); box-shadow: 0 0 0 3px rgba(176,125,
   * { touch-action: pan-y; }
   input, textarea, select { touch-action: manipulation; }
   button, .card-action-btn, .notif-btn, .follow-btn, .btn-primary, .btn-cancel, a { touch-action: manipulation; }
+  /* 가로로 밀어 보는 줄(.hscroll): 위의 pan-y 고정을 풀어 줌 — 안 풀면 줄 안의 글자·빈틈을 잡고 밀 때 가로 스크롤이 막힘 */
+  .hscroll, .hscroll *, .bookmark-tab, .bookmark-tab *, .admin-tabs, .admin-tabs * { touch-action: manipulation; }
 
   .btn-new {
     padding: 0 10px;
