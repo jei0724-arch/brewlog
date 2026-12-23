@@ -3,7 +3,7 @@
    Firebase Auth 전체 비즈니스 로직 커스텀 훅
    ─ onAuthStateChanged 세션 유지
    ─ 닉네임/비밀번호 회원가입
-   ─ Google 로그인 (signInWithPopup)
+   ─ Google 로그인 (웹: 팝업 / 앱: 네이티브 계정 선택 — utils/googleSignIn)
    ─ 닉네임 로그인, 로그아웃
    ─ 비밀번호 찾기 (보안질문 3단계)
    ─ 비밀번호 변경 (reauthenticate → updatePassword)
@@ -17,7 +17,6 @@ import {
   signInWithEmailAndPassword,
   signOut,
   updateProfile,
-  signInWithPopup,
   EmailAuthProvider,
   reauthenticateWithCredential,
   updatePassword,
@@ -36,7 +35,8 @@ import {
   addDoc,
   serverTimestamp,
 } from "firebase/firestore";
-import { auth, db, googleProvider } from "../config/firebase";
+import { auth, db } from "../config/firebase";
+import { signInWithGoogle } from "../utils/googleSignIn";
 import { loadBrandsFromDB } from "../utils/storage";   // 브랜드 캐시 초기 로드
 
 // ── 내부 헬퍼 ─────────────────────────────────────────────────────
@@ -210,7 +210,8 @@ export function useAuth() {
   // ── Google 로그인/회원가입 ───────────────────────────────────────
   const loginWithGoogle = async () => {
     try {
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithGoogle();
+      if (result?.cancelled) return { cancelled: true };
       const u = result.user;
       const userSnap = await getDoc(doc(db, "users", u.uid));
       if (!userSnap.exists()) {

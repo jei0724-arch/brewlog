@@ -17,6 +17,7 @@
     "@capacitor/android": "^9.2.1",
     "@capacitor/core": "^9.2.0",
     "@capacitor/ios": "^9.2.0",
+    "@capgo/capacitor-social-login": "^9.0.3",
     "firebase": "^12.13.0",
     "firebase-admin": "^13.10.0",
     "html2canvas": "^1.4.1",

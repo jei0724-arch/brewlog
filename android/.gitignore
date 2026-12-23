@@ -99,3 +99,6 @@ app/src/main/assets/public
 app/src/main/assets/capacitor.config.json
 app/src/main/assets/capacitor.plugins.json
 app/src/main/res/xml/config.xml
+
+# Firebase Android 설정 — 공개 저장소에 올리지 않음 (Firebase 콘솔 > 프로젝트 설정 > Brewlog Android에서 다시 받기)
+app/google-services.json

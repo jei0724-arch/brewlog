@@ -2,7 +2,7 @@
    BREWLOG NOTE — src/components/auth/AuthScreen.jsx
    인증 화면 (로그인 / 회원가입 / 비밀번호 찾기)
    ─ 닉네임+비밀번호 회원가입 (보안질문 포함)
-   ─ Google 로그인 (signInWithPopup)
+   ─ Google 로그인 (웹: 팝업 / 앱: 안드로이드 기본 계정 선택 창 — utils/googleSignIn)
    ─ 닉네임 중복 확인
    ─ 비밀번호 찾기 4단계
    ─ 개인정보 처리방침 동의 (PrivacyModal 인라인)
@@ -11,7 +11,6 @@ import { useState } from "react";
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
-  signInWithPopup,
   updateProfile,
   updatePassword,
 } from "firebase/auth";
@@ -19,7 +18,8 @@ import {
   doc, getDoc, setDoc, updateDoc, deleteDoc as firestoreDeleteDoc,
   serverTimestamp,
 } from "firebase/firestore";
-import { auth, db, googleProvider } from "../../config/firebase";
+import { signInWithGoogle } from "../../utils/googleSignIn";
+import { auth, db } from "../../config/firebase";
 import { I18N, SECURITY_QUESTIONS, SECURITY_QUESTIONS_EN, PRIVACY_POLICY_KO, PRIVACY_POLICY_EN } from "../../constants/localization";
 
 // ── PrivacyModal (인라인 서브 컴포넌트) ─────────────────────────
@@ -145,14 +145,11 @@ export default function AuthScreen({ lang, toggleLang, onGuest, defaultTab, dark
 
   // Google 로그인
   const handleGoogleLogin = async () => {
-    // 앱(Capacitor) 안에서는 구글이 웹뷰 로그인을 막음 → 네이티브 로그인 연동 전까지 안내만
-    if (window.Capacitor?.isNativePlatform?.()) {
-      setMsg({ type:"error", text:"앱에서는 아직 구글 로그인을 쓸 수 없어요. 이메일로 로그인하거나, 웹(브라우저)에서 구글로 로그인해 주세요." });
-      return;
-    }
     setMsg(null); setLoading(true);
     try {
-      const result = await signInWithPopup(auth, googleProvider);
+      // 웹은 팝업, 앱은 안드로이드 기본 구글 계정 선택 창 (utils/googleSignIn)
+      const result = await signInWithGoogle();
+      if (result?.cancelled) { setLoading(false); return; }
       const u = result.user;
       const userSnap = await getDoc(doc(db, "users", u.uid));
       if (!userSnap.exists()) {
