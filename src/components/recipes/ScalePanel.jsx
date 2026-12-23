@@ -101,7 +101,7 @@ export default function ScalePanel({ lang, offset = null }) {
 
   if (!connected) {
     return (
-      <div style={{ marginBottom: "10px", textAlign: "center" }}>
+      <div style={{ width: "100%", marginBottom: "10px", textAlign: "center" }}>
         <button type="button" disabled={connecting && !s.auto}
           onClick={() => connectScale({ lang })}
           style={{
@@ -138,8 +138,8 @@ export default function ScalePanel({ lang, offset = null }) {
   const net = offset != null && s.grams != null;
   const grams = net ? s.grams - offset : s.grams;
   return (
-    <div style={{ marginBottom: "10px", padding: "10px 12px", background: "var(--cream)", border: "1px solid var(--divider)", borderRadius: "10px" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "4px" }}>
+    <div style={{ width: "100%", boxSizing: "border-box", marginBottom: "10px", padding: "10px 12px", background: "var(--foam)", border: "1px solid var(--divider)", borderRadius: "10px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", marginBottom: "4px" }}>
         <span style={{ fontFamily: font, fontSize: "0.64rem", color: "#27ae60", fontWeight: 700 }}>
           ● {s.deviceName}{s.beta ? (en ? " (beta)" : " (베타)") : ""}{s.battery != null ? ` · ${en ? "battery" : "배터리"} ${s.battery}%` : ""}
         </span>

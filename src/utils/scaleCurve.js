@@ -18,3 +18,19 @@ export function curveStats(curve) {
   return { final, duration, avgFlow: flowing > 0 ? final / flowing : 0, peakFlow: peak };
 }
 
+
+// 유량 계열 (ScaleCurveChart·공유 카드 공용) — 뒤쪽 약 2초 창의 무게 변화 + 지수 평활 (센서 잡음·진동 완화)
+export function flowSeries(curve) {
+  const w = curve?.weights || [], dt = curve?.interval || 1;
+  const span = Math.max(1, Math.round(2 / dt));
+  const a = Math.min(1, dt / 1.5);
+  const out = [];
+  let ema = 0;
+  for (let i = 0; i < w.length; i++) {
+    const j = Math.max(0, i - span);
+    const raw = i > j ? Math.max(0, (w[i] - w[j]) / ((i - j) * dt)) : 0;
+    ema = i ? ema + a * (raw - ema) : raw;
+    out.push(ema);
+  }
+  return out;
+}

@@ -1242,6 +1242,9 @@ html {
   background: var(--foam);
 }
 
+/* 추출 중: 취소/저장 대신 타이머 조작 바 (BrewDock) */
+.modal-footer-bar.is-brewing { border-top: 2px solid var(--latte); padding-top: 10px; }
+
 .btn-cancel {
   padding: 0.7rem 1.5rem;
   background: none;

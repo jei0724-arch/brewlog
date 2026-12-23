@@ -1,31 +1,39 @@
 /* ============================================================
    BREWLOG NOTE — src/components/feed/ScaleCurveChart.jsx
-   저울로 기록한 추출 무게 곡선
+   저울로 기록한 추출 무게 곡선 (무게 + 유량 이중 축)
    ─ curve   = { device, interval(초), weights: [g, ...] }
    ─ compare = 비교할 다른 곡선 (점선으로 겹쳐 그림) — 선택
-   ─ live    = 추출 중 실시간 표시 (곡선 끝에 현재 위치 점, 툴팁 대신 현재값)
+   ─ live    = 추출 중 실시간 표시 (LIVE 배지, 곡선 끝 현재값 말풍선, 지금 시점 세로선)
    ─ target  = 목표 추출량(g) — 가로 점선
-   ─ stageEnds: 푸어 단계 경계 시점(초) — 옅은 세로선
+   ─ stageEnds: 푸어 단계 경계 시점(초) — 단계별로 번갈아 옅은 띠 + 위쪽에 단계 번호
    ─ infusion: 에스프레소 인퓨전 길이(초) — 0~그 시점을 주황 띠로, 끝에 "추출" 세로선
      (생략하면 curve.infusion 사용 / 비교 곡선의 compare.infusion은 점선 눈금으로)
    ─ curve.setup === "server": 핸드드립 드로다운 모드 (서버에 떨어진 커피 무게) → 표시만 다르게
      curve.firstDrop(초): 첫 방울 시점 — 드로다운은 그 앞을 회색 띠로, 에스프레소 등은 파란 세로선으로
+   ─ 유량(g/s): 약 2초 창의 무게 변화로 계산하고 살짝 다듬어 오른쪽 축에 파란 선으로 (showFlow)
+   ─ 요약 줄: 시간 / 무게 / 유량(실시간은 현재, 끝나면 평균) / 최대 유량 — 비교 중엔 CurveDiff가 대신
    ─ recharts 없이 SVG로 직접 그림 (번들 크기 절약)
    ============================================================ */
-import { useState, useRef } from "react";
-import { fmtT, curveStats } from "../../utils/scaleCurve";
+import { useState, useRef, useId } from "react";
+import { fmtT, curveStats, flowSeries } from "../../utils/scaleCurve";
 
-const W = 320, H = 160;
-const PAD = { l: 34, r: 10, t: 10, b: 22 };
+const W = 340, H = 196;
+const PAD = { l: 36, r: 32, t: 20, b: 22 };
 const font = "'DM Sans',sans-serif";
 const MAIN = "var(--espresso)";
-const CMP  = "#b07d54"; // latte 계열 — 비교 곡선
+const CMP  = "#b07d54";  // latte 계열 — 비교 곡선
+const FLOW = "#3b8fd4";  // 유량
+const TGT  = "#27ae60";
 
-function niceMax(v) {
-  if (v <= 0) return 10;
-  const step = v > 300 ? 100 : v > 100 ? 50 : v > 40 ? 10 : 5;
-  return Math.ceil((v * 1.05) / step) * step;
+// 눈금 간격: 1·2·5 계열로 n칸 안쪽
+function niceStep(range, n) {
+  const raw = Math.max(range, 1e-6) / n;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const m = raw / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
 }
+const niceTop = (v, n) => { const st = niceStep(v * 1.05, n); return { max: Math.max(st, Math.ceil((v * 1.05) / st) * st), step: st }; };
+const TIME_STEPS = [5, 10, 15, 20, 30, 60, 90, 120, 180, 300];
 
 const valueAt = (curve, t) => {
   const w = curve?.weights || [];
@@ -36,10 +44,11 @@ const valueAt = (curve, t) => {
 
 export default function ScaleCurveChart({
   curve, compare = null, live = false, target = 0, stageEnds = [],
-  minDuration = 0, title, labels = {}, lang, infusion,
+  minDuration = 0, title, labels = {}, lang, infusion, showFlow = true,
 }) {
   const [hover, setHover] = useState(null); // 초 단위
   const svgRef = useRef(null);
+  const uid = useId().replace(/:/g, "");
   const weights = curve?.weights || [];
   const en = lang === "en";
   if (weights.length < 2 && !live && (compare?.weights?.length || 0) < 2) return null;
@@ -47,56 +56,110 @@ export default function ScaleCurveChart({
   const dt = curve?.interval || 1;
   const mainT = Math.max(0, (weights.length - 1) * dt);
   const cmpW = compare?.weights || [];
-  const cmpT = cmpW.length > 1 ? (cmpW.length - 1) * (compare.interval || 1) : 0;
+  const cmpDt = compare?.interval || 1;
+  const cmpT = cmpW.length > 1 ? (cmpW.length - 1) * cmpDt : 0;
   const inf = Number(infusion ?? curve?.infusion) || 0;
   const cmpInf = Number(compare?.infusion) || 0;
   const drop = curve?.setup === "server" ? Number(curve?.firstDrop) || 0 : 0;
   const dropMark = curve?.setup !== "server" && curve?.firstDrop != null ? Number(curve.firstDrop) : null;
-  const totalT = Math.max(mainT, cmpT, minDuration, inf + 5, 5);
-  const maxW = niceMax(Math.max(...(weights.length ? weights : [0]), ...(cmpW.length ? cmpW : [0]), target || 0));
+  // 실시간: 오른쪽 끝이 너무 붙지 않게 여유 15%
+  const totalT = Math.max(live ? mainT * 1.15 : mainT, cmpT, minDuration, inf + 5, live ? 20 : 5);
 
-  const x = (t) => PAD.l + (t / totalT) * (W - PAD.l - PAD.r);
-  const y = (g) => PAD.t + (1 - Math.max(0, g) / maxW) * (H - PAD.t - PAD.b);
-  const toPath = (w, step) => w.map((g, i) => `${i ? "L" : "M"}${x(i * step).toFixed(1)},${y(g).toFixed(1)}`).join("");
-  const mainPath = weights.length > 1 ? toPath(weights, dt) : "";
+  const flows = showFlow && weights.length > 2 ? flowSeries(curve) : [];
+  const peakFlow = flows.length ? Math.max(...flows) : 0;
+  const yW = niceTop(Math.max(...(weights.length ? weights : [0]), ...(cmpW.length ? cmpW : [0]), target || 0, 10), 4);
+  // 유량 축: 무게 눈금과 같은 줄 수로, 칸 간격은 0.5·1·2… 단위
+  const nW = Math.round(yW.max / yW.step);
+  const fStep = [0.25, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 10, 20].find((v) => v * nW >= Math.max(peakFlow, live ? 3 : 1) * 1.1) || 20;
+  const yF = { max: fStep * nW };
+  const showFlowAxis = flows.length > 0;
+
+  const plotW = W - PAD.l - PAD.r, plotH = H - PAD.t - PAD.b;
+  const x = (t) => PAD.l + (t / totalT) * plotW;
+  const y = (g) => PAD.t + (1 - Math.max(0, g) / yW.max) * plotH;
+  const yf = (f) => PAD.t + (1 - Math.min(Math.max(0, f), yF.max) / yF.max) * plotH;
+  const toPath = (arr, step, fy) => arr.map((v, i) => `${i ? "L" : "M"}${x(i * step).toFixed(1)},${fy(v).toFixed(1)}`).join("");
+  const mainPath = weights.length > 1 ? toPath(weights, dt, y) : "";
   const areaPath = mainPath ? `${mainPath}L${x(mainT).toFixed(1)},${y(0)}L${x(0)},${y(0)}Z` : "";
-  const cmpPath = cmpW.length > 1 ? toPath(cmpW, compare.interval || 1) : "";
-
-  const flowAt = (c, t) => {
-    const w = c?.weights || [], step = c?.interval || 1;
-    const i = Math.round(t / step), span = Math.max(1, Math.round(2 / step));
-    const a = Math.max(0, i - span), b = Math.min(w.length - 1, i + span);
-    return b > a ? Math.max(0, (w[b] - w[a]) / ((b - a) * step)) : 0;
-  };
+  const cmpPath = cmpW.length > 1 ? toPath(cmpW, cmpDt, y) : "";
+  const flowPath = showFlowAxis ? toPath(flows, dt, yf) : "";
+  const flowArea = flowPath ? `${flowPath}L${x(mainT).toFixed(1)},${yf(0)}L${x(0)},${yf(0)}Z` : "";
 
   const onMove = (e) => {
     if (live) return;
     const rect = svgRef.current.getBoundingClientRect();
     const px = ((e.clientX - rect.left) / rect.width) * W;
-    const t = ((px - PAD.l) / (W - PAD.l - PAD.r)) * totalT;
+    const t = ((px - PAD.l) / plotW) * totalT;
     setHover(Math.min(Math.max(t, 0), totalT));
   };
 
-  const yTicks = [0, maxW / 2, maxW];
-  const xTicks = [0, totalT / 2, totalT];
+  // 눈금
+  const wTicks = []; for (let v = 0; v <= yW.max + 1e-6; v += yW.step) wTicks.push(v);
+  const fTicks = wTicks.map((_, i) => +(fStep * i).toFixed(2));
+  const tStep = TIME_STEPS.find((s) => totalT / s <= 6) || 600;
+  const tTicks = []; for (let t = 0; t <= totalT + 1e-6; t += tStep) tTicks.push(t);
+
+  // 단계 띠 (경계 → 구간)
+  const ends = stageEnds.filter((t) => t > 0);
+  const bands = ends.map((end, i) => ({ from: i ? ends[i - 1] : 0, to: end, n: i + 1 })).filter((b) => b.from < totalT);
+
   const lastW = weights.length ? weights[weights.length - 1] : 0;
+  const nowFlow = flows.length ? flows[flows.length - 1] : 0;
   const hMain = hover != null ? valueAt(curve, hover) : null;
   const hCmp  = hover != null && compare ? valueAt(compare, hover) : null;
+  const hFlow = hover != null && flows.length ? flows[Math.min(flows.length - 1, Math.round(hover / dt))] : null;
   const tipLeft = hover != null ? (x(hover) / W) * 100 : 0;
   const mainLabel = labels.main || (en ? "This brew" : "이번 기록");
   const cmpLabel  = labels.compare || (en ? "Compared" : "비교 기록");
 
+  // 요약 줄
+  const st = !live ? curveStats(curve) : null;
+  const statCells = weights.length > 1 && !compare ? [
+    { k: en ? "Time" : "시간", v: fmtT(mainT) },
+    { k: live ? (en ? "Weight" : "무게") : (en ? "Final" : "최종"), v: `${lastW.toFixed(1)}`, u: "g" },
+    showFlowAxis && (live
+      ? { k: en ? "Flow now" : "현재 유량", v: nowFlow.toFixed(1), u: "g/s", c: FLOW }
+      : { k: en ? "Avg flow" : "평균 유량", v: (st?.avgFlow || 0).toFixed(1), u: "g/s", c: FLOW }),
+    showFlowAxis && { k: en ? "Peak flow" : "최대 유량", v: peakFlow.toFixed(1), u: "g/s" },
+  ].filter(Boolean) : [];
+
+  // 실시간 현재값 말풍선 위치
+  const pillX = Math.min(W - PAD.r - 2, Math.max(PAD.l + 2, x(mainT)));
+  const pillY = Math.max(PAD.t + 2, y(lastW) - 22);
+  const pillText = `${lastW.toFixed(1)}g`;
+  const pillW = pillText.length * 5.6 + 10;
+
+  const axisTxt = { fontSize: 8.5, fontFamily: font, fill: "var(--muted)" };
+
   return (
-    <div style={{ marginBottom: "12px" }}>
+    <div style={{ marginBottom: "12px", width: "100%" }}>
       {title !== null && (
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "4px", gap: "8px" }}>
-          <span style={{ fontFamily: font, fontSize: "0.72rem", fontWeight: 600, color: "var(--espresso)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px", gap: "8px" }}>
+          <span style={{ fontFamily: font, fontSize: "0.74rem", fontWeight: 700, color: "var(--espresso)", letterSpacing: "0.01em" }}>
             {title || (en ? "Scale log" : "저울 기록")}
           </span>
-          <span style={{ fontFamily: font, fontSize: "0.72rem", color: "var(--muted)", whiteSpace: "nowrap" }}>
-            {live ? (en ? "Now " : "현재 ") : (en ? "Final " : "최종 ")}
-            <b style={{ color: "var(--espresso)" }}>{lastW.toFixed(live ? 1 : 0)}g</b> · {fmtT(mainT)}
-          </span>
+          {live ? (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontFamily: font, fontSize: "0.6rem", fontWeight: 800, letterSpacing: "0.12em", color: "#e74c3c" }}>
+              <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: "#e74c3c", animation: "curveLivePulse 1.2s ease-in-out infinite" }} />
+              LIVE
+            </span>
+          ) : curve?.device ? (
+            <span style={{ fontFamily: font, fontSize: "0.62rem", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{curve.device}</span>
+          ) : null}
+        </div>
+      )}
+      <style>{"@keyframes curveLivePulse{0%,100%{opacity:1}50%{opacity:.25}}"}</style>
+
+      {statCells.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(${statCells.length}, minmax(0,1fr))`, border: "1px solid var(--divider)", borderRadius: "10px", background: "var(--foam)", marginBottom: "6px", overflow: "hidden" }}>
+          {statCells.map((c, i) => (
+            <div key={c.k} style={{ padding: "6px 4px", textAlign: "center", borderLeft: i ? "1px solid var(--divider)" : "none", minWidth: 0 }}>
+              <div style={{ fontFamily: font, fontSize: "0.56rem", color: "var(--muted)", letterSpacing: "0.04em", whiteSpace: "nowrap" }}>{c.k}</div>
+              <div style={{ fontFamily: font, fontSize: "0.92rem", fontWeight: 700, color: c.c || "var(--espresso)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", lineHeight: 1.25 }}>
+                {c.v}{c.u && <span style={{ fontSize: "0.58rem", fontWeight: 500, color: "var(--muted)", marginLeft: "1px" }}>{c.u}</span>}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -112,59 +175,88 @@ export default function ScaleCurveChart({
         </div>
       )}
 
-      {compare && (
-        <div style={{ display: "flex", gap: "12px", fontFamily: font, fontSize: "0.68rem", color: "var(--muted)", marginBottom: "4px" }}>
+      {/* 범례 */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", fontFamily: font, fontSize: "0.64rem", color: "var(--muted)", marginBottom: "2px" }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+          <svg width="16" height="4"><line x1="0" y1="2" x2="16" y2="2" stroke={MAIN} strokeWidth="2.5" /></svg>
+          {compare ? mainLabel : (en ? "Weight (g)" : "무게 (g)")}
+        </span>
+        {showFlowAxis && (
           <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-            <svg width="16" height="4"><line x1="0" y1="2" x2="16" y2="2" stroke={MAIN} strokeWidth="2.5" /></svg>{mainLabel}
+            <svg width="16" height="4"><line x1="0" y1="2" x2="16" y2="2" stroke={FLOW} strokeWidth="2" /></svg>
+            {en ? "Flow (g/s)" : "유량 (g/s)"}
           </span>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", minWidth: 0 }}>
+        )}
+        {compare && (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", minWidth: 0, maxWidth: "100%" }}>
             <svg width="16" height="4" style={{ flexShrink: 0 }}><line x1="0" y1="2" x2="16" y2="2" stroke={CMP} strokeWidth="2" strokeDasharray="4 3" /></svg>
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cmpLabel}</span>
           </span>
-        </div>
-      )}
+        )}
+      </div>
 
       <div style={{ position: "relative" }}>
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} width="100%" role="img"
           aria-label={en
             ? `Weight over time: ${Math.round(lastW)} g in ${fmtT(mainT)}`
             : `시간별 무게: ${fmtT(mainT)} 동안 ${Math.round(lastW)}g`}
-          style={{ display: "block", touchAction: "pan-y" }}
+          style={{ display: "block", touchAction: "pan-y", userSelect: "none" }}
           onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}>
           <defs>
-            <linearGradient id="curveFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#b07d54" stopOpacity="0.22" />
+            <linearGradient id={`cw${uid}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#b07d54" stopOpacity="0.28" />
               <stop offset="100%" stopColor="#b07d54" stopOpacity="0.02" />
             </linearGradient>
+            <linearGradient id={`cf${uid}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={FLOW} stopOpacity="0.16" />
+              <stop offset="100%" stopColor={FLOW} stopOpacity="0" />
+            </linearGradient>
+            <clipPath id={`cp${uid}`}><rect x={PAD.l} y={PAD.t - 2} width={plotW} height={plotH + 2} /></clipPath>
           </defs>
+
+          {/* 단계 띠 + 번호 */}
+          {bands.map((b) => (
+            <g key={b.n}>
+              {b.n % 2 === 0 && <rect x={x(b.from)} y={PAD.t} width={Math.max(0, x(Math.min(b.to, totalT)) - x(b.from))} height={plotH} fill="var(--steam)" opacity="0.45" />}
+              <text x={(x(b.from) + x(Math.min(b.to, totalT))) / 2} y={PAD.t - 5} textAnchor="middle" fontSize="8" fontWeight="700" fontFamily={font} fill="var(--muted)">{b.n}</text>
+              {b.to < totalT && <line x1={x(b.to)} x2={x(b.to)} y1={PAD.t} y2={H - PAD.b} stroke="var(--muted)" strokeOpacity="0.35" strokeWidth="1" strokeDasharray="2 3" />}
+            </g>
+          ))}
           {inf > 0 && (
             <g>
-              <rect x={x(0)} y={PAD.t} width={Math.max(0, x(inf) - x(0))} height={H - PAD.t - PAD.b} fill="#e67e22" opacity="0.09" />
-              <text x={(x(0) + x(inf)) / 2} y={PAD.t + 10} textAnchor="middle" fontSize="8.5" fontFamily={font} fill="#e67e22">
-                {en ? "Infusion" : "인퓨전"}
+              <rect x={x(0)} y={PAD.t} width={Math.max(0, x(inf) - x(0))} height={plotH} fill="#e67e22" opacity="0.09" />
+              <text x={(x(0) + x(inf)) / 2} y={PAD.t - 5} textAnchor="middle" fontSize="8" fontWeight="700" fontFamily={font} fill="#e67e22">
+                {en ? "PRE-INFUSION" : "인퓨전"}
               </text>
             </g>
           )}
           {drop > 0 && (
             <g>
-              <rect x={x(0)} y={PAD.t} width={Math.max(0, x(drop) - x(0))} height={H - PAD.t - PAD.b} fill="var(--steam)" opacity="0.35" />
+              <rect x={x(0)} y={PAD.t} width={Math.max(0, x(drop) - x(0))} height={plotH} fill="var(--steam)" opacity="0.5" />
               <text x={x(drop) + 3} y={PAD.t + 10} fontSize="8.5" fontFamily={font} fill="var(--muted)">
                 {en ? "first drop" : "첫 방울"} {fmtT(drop)}
               </text>
             </g>
           )}
-          {yTicks.map((v) => (
-            <g key={v}>
-              <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} stroke="var(--divider)" strokeWidth="1" />
-              <text x={PAD.l - 5} y={y(v) + 3} textAnchor="end" fontSize="9" fontFamily={font} fill="var(--muted)">{Math.round(v)}g</text>
+
+          {/* 격자 + 축 */}
+          {wTicks.map((v, i) => (
+            <g key={`w${i}`}>
+              <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} stroke="var(--muted)" strokeOpacity={i === 0 ? 0.5 : 0.14} strokeWidth="1" />
+              <text x={PAD.l - 5} y={y(v) + 3} textAnchor="end" {...axisTxt}>{Math.round(v)}</text>
+              {showFlowAxis && <text x={W - PAD.r + 5} y={y(v) + 3} textAnchor="start" {...axisTxt} fill={FLOW} fillOpacity="0.85">{fTicks[i]}</text>}
             </g>
           ))}
-          {xTicks.map((t, i) => (
-            <text key={i} x={x(t)} y={H - 6} textAnchor={i === 0 ? "start" : i === 2 ? "end" : "middle"} fontSize="9" fontFamily={font} fill="var(--muted)">{fmtT(t)}</text>
+          {tTicks.map((t, i) => (
+            <g key={`t${i}`}>
+              {i > 0 && <line x1={x(t)} x2={x(t)} y1={PAD.t} y2={H - PAD.b} stroke="var(--muted)" strokeOpacity="0.1" strokeWidth="1" />}
+              <line x1={x(t)} x2={x(t)} y1={H - PAD.b} y2={H - PAD.b + 3} stroke="var(--muted)" strokeOpacity="0.5" />
+              <text x={x(t)} y={H - 7} textAnchor={i === 0 ? "start" : "middle"} {...axisTxt}>{fmtT(t)}</text>
+            </g>
           ))}
-          {stageEnds.filter((t) => t > 0 && t < totalT).map((t, i) => (
-            <line key={i} x1={x(t)} x2={x(t)} y1={PAD.t} y2={H - PAD.b} stroke="var(--steam)" strokeWidth="1" strokeDasharray="3 3" />
-          ))}
+          <text x={PAD.l - 5} y={PAD.t - 10} textAnchor="end" {...axisTxt} fontWeight="700">g</text>
+          {showFlowAxis && <text x={W - PAD.r + 5} y={PAD.t - 10} textAnchor="start" {...axisTxt} fontWeight="700" fill={FLOW}>g/s</text>}
+
           {inf > 0 && (
             <g>
               <line x1={x(inf)} x2={x(inf)} y1={PAD.t} y2={H - PAD.b} stroke="#e67e22" strokeWidth="1.2" />
@@ -187,21 +279,37 @@ export default function ScaleCurveChart({
           )}
           {target > 0 && (
             <g>
-              <line x1={PAD.l} x2={W - PAD.r} y1={y(target)} y2={y(target)} stroke="#27ae60" strokeWidth="1" strokeDasharray="2 3" />
-              <text x={W - PAD.r} y={y(target) - 3} textAnchor="end" fontSize="9" fontFamily={font} fill="#27ae60">{en ? "target" : "목표"} {Math.round(target)}g</text>
+              <line x1={PAD.l} x2={W - PAD.r} y1={y(target)} y2={y(target)} stroke={TGT} strokeWidth="1.2" strokeDasharray="4 3" />
+              <rect x={W - PAD.r - (en ? 53 : 47)} y={y(target) - 11} width={en ? 50 : 44} height="10" rx="3" fill="var(--cream)" opacity="0.9" />
+              <text x={W - PAD.r - 6} y={y(target) - 3} textAnchor="end" fontSize="8.5" fontWeight="700" fontFamily={font} fill={TGT}>{en ? "target" : "목표"} {Math.round(target)}g</text>
             </g>
           )}
-          {cmpPath && <path d={cmpPath} fill="none" stroke={CMP} strokeWidth="1.8" strokeDasharray="5 4" strokeLinejoin="round" opacity="0.9" />}
-          {areaPath && <path d={areaPath} fill="url(#curveFill)" />}
-          {mainPath && <path d={mainPath} fill="none" stroke={MAIN} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />}
+
+          <g clipPath={`url(#cp${uid})`}>
+            {flowArea && <path d={flowArea} fill={`url(#cf${uid})`} />}
+            {flowPath && <path d={flowPath} fill="none" stroke={FLOW} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" opacity="0.9" />}
+            {cmpPath && <path d={cmpPath} fill="none" stroke={CMP} strokeWidth="1.8" strokeDasharray="5 4" strokeLinejoin="round" opacity="0.9" />}
+            {areaPath && <path d={areaPath} fill={`url(#cw${uid})`} />}
+            {mainPath && <path d={mainPath} fill="none" stroke={MAIN} strokeWidth="2.3" strokeLinejoin="round" strokeLinecap="round" />}
+          </g>
+
           {live && weights.length > 0 && (
-            <circle cx={x(mainT)} cy={y(lastW)} r="4.5" fill="#27ae60" stroke="var(--cream)" strokeWidth="2">
-              <animate attributeName="r" values="4;6;4" dur="1.2s" repeatCount="indefinite" />
-            </circle>
+            <g>
+              <line x1={x(mainT)} x2={x(mainT)} y1={PAD.t} y2={H - PAD.b} stroke="#27ae60" strokeOpacity="0.5" strokeWidth="1" />
+              {showFlowAxis && <circle cx={x(mainT)} cy={yf(nowFlow)} r="3" fill={FLOW} stroke="var(--cream)" strokeWidth="1.5" />}
+              <circle cx={x(mainT)} cy={y(lastW)} r="4.5" fill="#27ae60" stroke="var(--cream)" strokeWidth="2">
+                <animate attributeName="r" values="4;6;4" dur="1.2s" repeatCount="indefinite" />
+              </circle>
+              <g transform={`translate(${Math.min(W - PAD.r - pillW, Math.max(PAD.l, pillX - pillW / 2)).toFixed(1)},${pillY.toFixed(1)})`}>
+                <rect width={pillW} height="15" rx="7.5" fill="var(--espresso)" />
+                <text x={pillW / 2} y="10.6" textAnchor="middle" fontSize="9" fontWeight="700" fontFamily={font} fill="var(--cream)">{pillText}</text>
+              </g>
+            </g>
           )}
           {hover != null && (
             <>
               <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={H - PAD.b} stroke="var(--muted)" strokeWidth="1" />
+              {hFlow != null && <circle cx={x(hover)} cy={yf(hFlow)} r="3" fill={FLOW} stroke="var(--cream)" strokeWidth="1.5" />}
               {hMain != null && <circle cx={x(hover)} cy={y(hMain)} r="4" fill={MAIN} stroke="var(--cream)" strokeWidth="2" />}
               {hCmp != null && <circle cx={x(hover)} cy={y(hCmp)} r="3.5" fill={CMP} stroke="var(--cream)" strokeWidth="2" />}
             </>
@@ -221,7 +329,7 @@ export default function ScaleCurveChart({
                 ? <span style={{ color: "#e67e22" }}> · {en ? "infusion" : "인퓨전"}</span>
                 : <span style={{ color: "#27ae60" }}> · {en ? "extraction" : "추출"} {fmtT(hover - inf)}</span>)}
             </div>
-            {hMain != null && <div><b>{hMain.toFixed(1)}g</b> · {flowAt(curve, hover).toFixed(1)} g/s</div>}
+            {hMain != null && <div><b>{hMain.toFixed(1)}g</b>{hFlow != null && <span style={{ color: FLOW }}> · {hFlow.toFixed(1)} g/s</span>}</div>}
             {hCmp != null && (
               <div style={{ color: CMP }}>
                 {compare && hMain != null ? `${en ? "vs" : "비교"} ${hCmp.toFixed(1)}g (${hMain - hCmp >= 0 ? "+" : ""}${(hMain - hCmp).toFixed(1)})` : `${hCmp.toFixed(1)}g`}

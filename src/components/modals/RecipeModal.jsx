@@ -1064,6 +1064,10 @@ export default function RecipeModal({
     setSaving(false);
   };
 
+  // ── 추출 중 하단 조작 바 (BrewDock) ─────────────────────────────
+  const [brewing,   setBrewing]   = useState(false);
+  const [brewDock,  setBrewDock]  = useState(null);
+
   // ── 추출 압력 실시간 계산 ───────────────────────────────────────
   const pressureData = calcPressure(form.espressoMl, form.seconds, form.gram);
 
@@ -1071,7 +1075,7 @@ export default function RecipeModal({
   return (
     <div
       className="modal-backdrop"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onClick={(e) => e.target === e.currentTarget && !brewing && onClose()}
     >
       <div className="modal modal--framed" ref={modalRef}>
         <div className="modal-sticky-header">
@@ -1890,6 +1894,8 @@ export default function RecipeModal({
                 onStagesChange={setPourStages}
                 referenceCurve={referenceRecipe?.scaleCurve}
                 referenceLabel={referenceLabel}
+                dock={brewDock}
+                onBrewingChange={setBrewing}
                 onCurveChange={(c) => {
                   // 저울 기록의 마지막 무게 = 실제로 부은 총 물량 → 추출량에도 반영
                   // (드로다운 모드는 서버에 떨어진 커피 무게라 부은 물량이 아님 → 반영 안 함)
@@ -1909,6 +1915,8 @@ export default function RecipeModal({
                 targetYield={form.espressoMl}
                 onYieldChange={(v) => { set("espressoMl", v); setErrors((p) => ({ ...p, espressoMl:false })); }}
                 onCurveChange={(c) => set("scaleCurve", c)}
+                dock={brewDock}
+                onBrewingChange={setBrewing}
                 referenceCurve={referenceRecipe?.scaleCurve}
                 referenceLabel={referenceLabel}
                 lang={lang} t={t}
@@ -2705,12 +2713,18 @@ export default function RecipeModal({
         </div>
 
         {/* 하단 고정 — 어디까지 스크롤했든 바로 저장 */}
-        <div className="modal-footer-bar">
-          <button className="btn-cancel" onClick={onClose}>{t.cancel}</button>
-          <button className="btn-primary" data-tutorial="recipe-save-btn" style={{ flex:1, maxWidth:"240px", marginTop:0, padding:"0.75rem 1.5rem" }}
-            onClick={save} disabled={saving}>
-            {saving ? t.saving : isEdit ? t.update : t.save}
-          </button>
+        {/* 추출 중엔 취소/저장 대신 타이머 조작 버튼(BrewDock)이 이 자리에 뜸 — 잘못 누르기 방지 */}
+        <div className={`modal-footer-bar${brewing ? " is-brewing" : ""}`}>
+          <div ref={setBrewDock} style={{ display: brewing ? "flex" : "none", flex: 1, minWidth: 0 }} />
+          {!brewing && (
+            <>
+              <button className="btn-cancel" onClick={onClose}>{t.cancel}</button>
+              <button className="btn-primary" data-tutorial="recipe-save-btn" style={{ flex:1, maxWidth:"240px", marginTop:0, padding:"0.75rem 1.5rem" }}
+                onClick={save} disabled={saving}>
+                {saving ? t.saving : isEdit ? t.update : t.save}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

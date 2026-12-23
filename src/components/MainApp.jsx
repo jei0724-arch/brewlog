@@ -308,10 +308,9 @@ export default function MainApp({
   useEffect(() => {
     const id = takePendingRecipe();
     if (!id) return;
-    let cancelled = false;
+    // 취소 플래그 없이 끝까지 처리 — StrictMode(개발)에선 effect가 두 번 돌아 첫 번째가 id를 이미 꺼냄
     getDoc(doc(db, "recipes", id))
       .then((snap) => {
-        if (cancelled) return;
         const r = snap.exists() ? { id: snap.id, ...snap.data() } : null;
         if (r && (r.isPublic !== false || r.uid === user?.uid)) {
           window.history.pushState({ modal: true }, "");
@@ -320,8 +319,7 @@ export default function MainApp({
           setLinkMsg(lang === "en" ? "This recipe was deleted or is private." : "삭제됐거나 비공개로 바뀐 레시피예요.");
         }
       })
-      .catch(() => { if (!cancelled) setLinkMsg(lang === "en" ? "Couldn't open the shared recipe." : "공유받은 레시피를 열지 못했어요."); });
-    return () => { cancelled = true; };
+      .catch(() => setLinkMsg(lang === "en" ? "Couldn't open the shared recipe." : "공유받은 레시피를 열지 못했어요."));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- 앱이 뜰 때 한 번만
   useEffect(() => {
     if (!linkMsg) return;

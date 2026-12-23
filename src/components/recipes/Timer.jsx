@@ -36,6 +36,7 @@ import { usePersistedFlag } from "../../hooks/usePersistedFlag";
 import ScaleCurveChart from "../feed/ScaleCurveChart";
 import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
 import { speak, tone, canSpeak } from "../../utils/brewVoice";
+import BrewDock, { DockStatus, DockButton, HoldResetButton, StopIcon, PlayIcon } from "./BrewDock";
 
 const SETTLE_MS = 3000; // 종료 후 마지막 방울까지 기다리는 시간
 const LEGACY_STOP_KEY = "brewlog.espresso.autoStop"; // 예전 단일 토글 — 처음 한 번 기본값으로만 사용
@@ -74,7 +75,7 @@ const PHASE_COLOR = {
 // ─────────────────────────────────────────────────────────────────
 export default function Timer({
   value, infusionValue, onChange, onInfusionChange, lang, t,
-  dose, targetYield, onYieldChange, onCurveChange, referenceCurve, referenceLabel,
+  dose, targetYield, onYieldChange, onCurveChange, referenceCurve, referenceLabel, dock, onBrewingChange,
 }) {
   // phase: "idle" | "infusing" | "extracting" | "done"
   const [phase,          setPhase]          = useState("idle");
@@ -149,6 +150,9 @@ export default function Timer({
   useEffect(() => () => { clearTimeout(settleRef.current); stopSampling(); }, []);
 
   const running = phase === "infusing" || phase === "extracting";
+  // 추출 중(마지막 방울 기다리는 동안 포함)엔 RecipeModal 하단 바(취소/저장)를 숨기고 조작 버튼을 그 자리에 (BrewDock)
+  useEffect(() => { onBrewingChange?.(running || settling); }, [running, settling, onBrewingChange]);
+  useEffect(() => () => onBrewingChange?.(false), [onBrewingChange]);
 
   const stopRef = useRef(null);
   // ── 첫 방울 ────────────────────────────────────────────────────
@@ -677,6 +681,11 @@ export default function Timer({
           />
         )}
 
+        {phase === "done" && !settling && dock && (
+          <div style={{ width: "100%", textAlign: "center", padding: "8px 10px", borderRadius: "10px", background: "#eaf7ef", color: "#1e8449", fontFamily: "'DM Sans',sans-serif", fontSize: "0.72rem", fontWeight: 600, boxSizing: "border-box" }}>
+            {en ? "Brew recorded — check the values and tap Save below" : "추출 기록 완료 — 값을 확인하고 아래 '기록 저장'을 누르세요"}
+          </div>
+        )}
         {/* 컨트롤 버튼 */}
         <div className="timer-btns">
           {phase === "idle" && (
@@ -687,26 +696,28 @@ export default function Timer({
             </button>
           )}
 
-          {phase === "infusing" && (
-            <>
-              <button type="button" className="timer-start" onClick={startExtraction} style={{ background: "#27ae60" }}>
-                {lang === "en" ? "Extract now" : "지금 추출로"}
-              </button>
-              <button type="button" className="timer-reset" onClick={reset}>
-                {t?.timerReset || "초기화"}
-              </button>
-            </>
+          {running && (
+            <BrewDock dock={dock}>
+              <DockStatus lang={lang} time={`${Math.floor((infusionSecs + elapsed) / 60)}:${String((infusionSecs + elapsed) % 60).padStart(2, "0")}`}
+                grams={scaleOn ? scale.grams ?? 0 : null} flow={scaleOn ? scale.flow || 0 : null}
+                color={PHASE_COLOR[phase]}
+                label={phase === "infusing" ? (en ? "INFUSION" : "인퓨전") : (en ? "EXTRACTING" : "추출 중")} />
+              <div style={{ display: "flex", gap: "8px" }}>
+                <HoldResetButton onReset={reset} lang={lang} />
+                {phase === "infusing"
+                  ? <DockButton kind="go" onClick={startExtraction} icon={<PlayIcon />}>{en ? "Extract now" : "지금 추출로"}</DockButton>
+                  : <DockButton kind="stop" onClick={stop} icon={<StopIcon />}>{en ? "Stop" : "종료"}</DockButton>}
+              </div>
+            </BrewDock>
           )}
-
-          {phase === "extracting" && (
-            <>
-              <button type="button" className="timer-start" onClick={stop} style={{ background: "var(--espresso)" }}>
-                {lang === "en" ? "Stop" : "종료"}
-              </button>
-              <button type="button" className="timer-reset" onClick={reset}>
-                {t?.timerReset || "초기화"}
-              </button>
-            </>
+          {settling && dock && (
+            <BrewDock dock={dock}>
+              <style>{"@keyframes dockPulse{0%,100%{opacity:1}50%{opacity:.3}}"}</style>
+              <div style={{ minHeight: "50px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", fontFamily: "'DM Sans',sans-serif", fontSize: "0.82rem", fontWeight: 600, color: "#e67e22" }}>
+                <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#e67e22", animation: "dockPulse 1s ease-in-out infinite" }} />
+                {en ? "Waiting for the last drops…" : "마지막 방울 기다리는 중… 잠시 뒤 저장할 수 있어요"}
+              </div>
+            </BrewDock>
           )}
 
           {phase === "done" && (

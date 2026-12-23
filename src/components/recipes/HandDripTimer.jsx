@@ -50,6 +50,7 @@ import ScaleCurveChart from "../feed/ScaleCurveChart";
 import { createPourDetector, createStallDetector, FIRST_DROPS } from "../../utils/scale/pourDetect";
 import BrewArCamera, { ArCameraButton } from "./BrewArCamera";
 import { speak, tone, canSpeak } from "../../utils/brewVoice";
+import BrewDock, { DockStatus, DockButton, StopIcon, PlusIcon, DropIcon } from "./BrewDock";
 
 const AUTO_KEY = "brewlog.scale.autoStart";
 const readAuto = () => { try { return localStorage.getItem(AUTO_KEY) !== "0"; } catch { return true; } };
@@ -88,7 +89,7 @@ function fillGaps(raw, n) {
   return out;
 }
 
-export default function HandDripTimer({ value, pourStages, onChange, onStagesChange, onCurveChange, referenceCurve, referenceLabel, lang }) {
+export default function HandDripTimer({ value, pourStages, onChange, onStagesChange, onCurveChange, referenceCurve, referenceLabel, lang, dock, onBrewingChange }) {
   const [phase, setPhase] = useState("idle"); // idle | running | done
   const [elapsed, setElapsed] = useState(0);
   const [autoStart, setAutoStartState] = useState(readAuto); // 물이 떨어지면 자동 시작
@@ -135,6 +136,9 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
   const lastLapRef = useRef(0); // 마지막 "구간 기록" 시점 (기록 모드에서 duration 계산용)
 
   useWakeLock(phase === "running");
+  // 추출 중엔 RecipeModal 하단 바(취소/저장)를 숨기고 조작 버튼을 그 자리에 (BrewDock)
+  useEffect(() => { onBrewingChange?.(phase === "running"); }, [phase, onBrewingChange]);
+  useEffect(() => () => onBrewingChange?.(false), [onBrewingChange]);
 
   // 배열 순서대로 누적(cumulative) 시작/종료 시점 계산 — duration 모델
   // 시간이 비어있는(0) "빈 단계"는 누적 계산 전에 제외 — 안 그러면 그 순간 즉시 "현재 단계"로
@@ -475,6 +479,7 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
           compare={referenceCurve || null}
           live={phase === "running"}
           minDuration={totalPlanned || 0}
+          target={drawdown ? 0 : phase === "idle" ? plannedFinal : finalTarget}
           stageEnds={plan.map((st) => st.end)}
           title={phase === "running" ? (en ? "Live pour curve" : "실시간 추출 곡선") : undefined}
           labels={{ compare: referenceLabel }}
@@ -545,10 +550,9 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
             ) : phase === "running" && drawdown ? (
               <span style={{ color: "var(--muted)" }}>{en ? "Waiting for the first drop…" : "첫 방울 기다리는 중…"}</span>
             ) : phase === "running" ? (
-              <button type="button" onClick={markDrop}
-                style={{ padding: "6px 12px", minHeight: "32px", borderRadius: "999px", border: "1px solid #2980b9", background: "#eef5fb", color: "#21618c", fontFamily: "'DM Sans', sans-serif", fontSize: "0.7rem", fontWeight: 600, cursor: "pointer" }}>
-                {en ? "Tap when the first drop falls" : "첫 방울 떨어지면 누르기"}
-              </button>
+              <span style={{ color: "var(--muted)", fontWeight: 500 }}>
+                {en ? "Tap \"First drop\" below when it falls" : "첫 방울이 떨어지면 아래 '첫 방울'을 누르세요"}
+              </span>
             ) : null}
           </div>
         )}
@@ -724,6 +728,11 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
         </div>
       )}
 
+      {phase === "done" && dock && (
+        <div style={{ width: "100%", textAlign: "center", padding: "8px 10px", borderRadius: "10px", background: "#eaf7ef", color: "#1e8449", fontFamily: "'DM Sans',sans-serif", fontSize: "0.72rem", fontWeight: 600 }}>
+          {en ? "Brew recorded — check the values and tap Save below" : "추출 기록 완료 — 값을 확인하고 아래 '기록 저장'을 누르세요"}
+        </div>
+      )}
       <div className="timer-btns">
         {phase === "idle" && (
           <button type="button" className="timer-start" onClick={startManual} disabled={count != null} style={{ background: "#27ae60" }}>
@@ -731,14 +740,17 @@ export default function HandDripTimer({ value, pourStages, onChange, onStagesCha
           </button>
         )}
         {phase === "running" && (
-          <>
-            <button type="button" className="timer-start" onClick={lap} style={{ background: "#e67e22" }}>
-              {lang === "en" ? "Add Stage" : "구간 추가"}
-            </button>
-            <button type="button" className="timer-start" onClick={stop} style={{ background: "var(--espresso)" }}>
-              {lang === "en" ? "Stop" : "종료"}
-            </button>
-          </>
+          <BrewDock dock={dock}>
+            <DockStatus lang={lang} time={fmt(elapsed)} grams={netGrams} flow={scaleOn ? scale.flow || 0 : null}
+              label={guided && currentStageIdx >= 0 ? stageName(currentStageIdx) : undefined} />
+            <div style={{ display: "flex", gap: "8px" }}>
+              {scaleOn && !drawdown && firstDrop == null && (
+                <DockButton kind="drop" onClick={markDrop} icon={<DropIcon />}>{en ? "Drop" : "첫 방울"}</DockButton>
+              )}
+              <DockButton kind="stage" onClick={lap} icon={<PlusIcon />}>{en ? "Stage" : "구간 추가"}</DockButton>
+              <DockButton kind="stop" onClick={stop} icon={<StopIcon />}>{en ? "Stop" : "종료"}</DockButton>
+            </div>
+          </BrewDock>
         )}
         {phase === "done" && (
           <button type="button" className="timer-reset" onClick={reset}>
